@@ -264,12 +264,81 @@
     ctx.restore();
   }
 
-  function scheduleCheerfulAudio(audioCtx, dest, totalDurationSec, episode) {
+  function loadImageSafe(src) {
+    if (!src) return Promise.resolve(null);
+    return new Promise(resolve => {
+      const img = new Image();
+      img.crossOrigin = 'anonymous';
+      img.onload = () => resolve(img);
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function drawCoverImage(ctx, img, w, h) {
+    const ir = img.width / img.height;
+    const cr = w / h;
+    let dw = w, dh = h, dx = 0, dy = 0;
+    if (ir > cr) {
+      dh = h; dw = h * ir; dx = (w - dw) / 2;
+    } else {
+      dw = w; dh = w / ir; dy = (h - dh) / 2;
+    }
+    ctx.drawImage(img, dx, dy, dw, dh);
+  }
+
+  function drawDefaultProp(ctx, propId, w, h, t) {
+    if (!propId) return;
+    const px = w * 0.50;
+    const py = h * 0.67 + Math.sin(t * 3.5) * 4;
+    ctx.save();
+    ctx.translate(px, py);
+    // Cute Cake & Mango Juice prop graphic (pr_4)
+    ctx.fillStyle = '#F59E0B';
+    ctx.strokeStyle = '#1F2937';
+    ctx.lineWidth = 3;
+    drawRoundedRect(ctx, -36, -12, 34, 28, 6);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#FEF3C7';
+    ctx.fillRect(-36, -4, 34, 8);
+    ctx.fillStyle = '#EF4444';
+    ctx.beginPath(); ctx.arc(-19, -16, 5, 0, Math.PI * 2); ctx.fill();
+    // Mango Juice glass
+    ctx.fillStyle = '#FACC15';
+    drawRoundedRect(ctx, 8, -22, 24, 38, 5);
+    ctx.fill(); ctx.stroke();
+    ctx.strokeStyle = '#EC4899';
+    ctx.lineWidth = 3.5;
+    ctx.beginPath(); ctx.moveTo(22, -22); ctx.lineTo(28, -36); ctx.stroke();
+    ctx.restore();
+  }
+
+  async function scheduleCheerfulAudio(audioCtx, dest, totalDurationSec, episode, customAudioUrl) {
     const masterGain = audioCtx.createGain();
-    masterGain.gain.value = 0.7;
+    masterGain.gain.value = 0.75;
     masterGain.connect(dest);
 
-    const bgmVol = (Number(episode.bgmVol ?? 35) / 100) * (episode.ducking ? 0.14 : 0.22);
+    const bgmVol = (Number(episode.bgmVol ?? 35) / 100) * (episode.ducking ? 0.25 : 0.45);
+
+    if (customAudioUrl) {
+      try {
+        const resp = await fetch(customAudioUrl);
+        const arrBuf = await resp.arrayBuffer();
+        const audioBuf = await audioCtx.decodeAudioData(arrBuf);
+        const src = audioCtx.createBufferSource();
+        src.buffer = audioBuf;
+        src.loop = true;
+        const g = audioCtx.createGain();
+        g.gain.value = Math.max(0.05, bgmVol);
+        src.connect(g);
+        g.connect(masterGain);
+        src.start(audioCtx.currentTime + 0.05);
+        src.stop(audioCtx.currentTime + 0.05 + totalDurationSec);
+        return;
+      } catch (_) {}
+    }
+
+    const synthVol = (Number(episode.bgmVol ?? 35) / 100) * (episode.ducking ? 0.14 : 0.22);
     const notes = [261.63, 293.66, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66];
     const startT = audioCtx.currentTime + 0.05;
     let step = 0;
@@ -280,7 +349,7 @@
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(notes[step % notes.length], startT + t);
       g.gain.setValueAtTime(0.001, startT + t);
-      g.gain.exponentialRampToValueAtTime(Math.max(0.01, bgmVol), startT + t + 0.04);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.01, synthVol), startT + t + 0.04);
       g.gain.exponentialRampToValueAtTime(0.001, startT + t + 0.36);
       osc.connect(g);
       g.connect(masterGain);
@@ -308,11 +377,17 @@
   /**
    * Render cartoon video directly in the browser using Canvas + WebAudio + MediaRecorder.
    */
-  async function renderCartoonInBrowser(episode, { hd = false, onProgress = () => {} } = {}) {
+  async function renderCartoonInBrowser(episode, { hd = false, customAssets = {}, onProgress = () => {} } = {}) {
     const picked = pickRecorderMime();
     if (!picked) {
       throw new Error('Browser ini tidak mendukung MediaRecorder untuk ekspor video.');
     }
+
+    const [customBgImg, customCharImg, customPropImg] = await Promise.all([
+      loadImageSafe(customAssets.bgImage),
+      loadImageSafe(customAssets.charImage),
+      loadImageSafe(customAssets.propImage)
+    ]);
 
     const isVertical = episode.ratio !== '16:9';
     const width = hd ? (isVertical ? 720 : 1280) : (isVertical ? 480 : 854);
@@ -348,7 +423,7 @@
     const audioCtx = new AudioCtx();
     if (audioCtx.state === 'suspended') await audioCtx.resume();
     const audioDest = audioCtx.createMediaStreamDestination();
-    scheduleCheerfulAudio(audioCtx, audioDest, totalDurationSec, episode);
+    await scheduleCheerfulAudio(audioCtx, audioDest, totalDurationSec, episode, customAssets.audioUrl);
 
     const videoStream = canvas.captureStream(30);
     const combinedStream = new MediaStream([
@@ -415,7 +490,11 @@
         const blinkMochi = (frameIdx % 95) < 4;
         const blinkComp = ((frameIdx + 40) % 110) < 4;
 
-        drawBackground(ctx, episode.bgAssetId || 'pr_1', width, height, elapsedSec);
+        if (customBgImg) {
+          drawCoverImage(ctx, customBgImg, width, height);
+        } else {
+          drawBackground(ctx, episode.bgAssetId || 'pr_1', width, height, elapsedSec);
+        }
 
         // Top Episode Pill
         ctx.fillStyle = 'rgba(15, 17, 21, 0.72)';
@@ -426,10 +505,25 @@
         ctx.textAlign = 'left';
         ctx.fillText(`${episode.id} • ${String(episode.title || '').slice(0, 28)}`, 30, 38);
 
-        // Characters
+        // Characters (Custom uploaded PNG character OR built-in Mochi + Companion)
         const charY = height * (isVertical ? 0.55 : 0.57);
-        drawCharacter(ctx, 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
+        if (customCharImg) {
+          const cw = width * (isVertical ? 0.42 : 0.24);
+          const ch = cw * (customCharImg.height / Math.max(1, customCharImg.width));
+          ctx.drawImage(customCharImg, width * (isVertical ? 0.14 : 0.22), charY - ch * 0.5 + bobMochi, cw, ch);
+        } else {
+          drawCharacter(ctx, 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
+        }
         drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.96, bobComp, blinkComp, viseme, compActive);
+
+        // Prop (Custom uploaded PNG prop OR built-in cake/juice vector prop)
+        if (customPropImg) {
+          const pw = width * (isVertical ? 0.26 : 0.16);
+          const ph = pw * (customPropImg.height / Math.max(1, customPropImg.width));
+          ctx.drawImage(customPropImg, width * 0.5 - pw / 2, height * 0.64 + Math.sin(elapsedSec * 3.5) * 4, pw, ph);
+        } else if (episode.propAssetId) {
+          drawDefaultProp(ctx, episode.propAssetId, width, height, elapsedSec);
+        }
 
         // Subtitle Box
         const fontSize = Math.round(isVertical ? width * 0.042 : height * 0.044);
