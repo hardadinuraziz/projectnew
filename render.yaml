@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: kartunstudio-backend
+    runtime: docker
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    plan: free
+    healthCheckPath: /health
+    envVars:
+      - key: APP_ENV
+        value: production
+      - key: GEMINI_TEXT_MODEL
+        value: gemini-helium
+      - key: GEMINI_TTS_MODEL
+        value: gemini-3.8-flash-tts
+      - key: GEMINI_VIDEO_MODEL
+        value: gemini-omni-1.2-flash
+      - key: GEMINI_API_KEY
+        sync: false

@@ -8,7 +8,8 @@ const ffmpegPath = require('ffmpeg-static');
 const ffprobeStatic = require('ffprobe-static');
 
 const execFileAsync = promisify(execFile);
-const ffprobePath = ffprobeStatic.path;
+const resolvedFfmpeg = (ffmpegPath && fs.existsSync(ffmpegPath)) ? ffmpegPath : 'ffmpeg';
+const resolvedFfprobe = (ffprobeStatic?.path && fs.existsSync(ffprobeStatic.path)) ? ffprobeStatic.path : 'ffprobe';
 
 // Heavy Render Worker Concurrency = 1 (PDF Section 1 contract)
 let renderQueueChain = Promise.resolve();
@@ -19,11 +20,11 @@ function enqueueRender(fn) {
 }
 
 async function runFfmpeg(args) {
-  return execFileAsync(ffmpegPath, args, { maxBuffer: 20 * 1024 * 1024 });
+  return execFileAsync(resolvedFfmpeg, args, { maxBuffer: 20 * 1024 * 1024 });
 }
 
 async function probeMedia(filePath) {
-  const { stdout } = await execFileAsync(ffprobePath, [
+  const { stdout } = await execFileAsync(resolvedFfprobe, [
     '-v', 'error',
     '-print_format', 'json',
     '-show_streams',

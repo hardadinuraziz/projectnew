@@ -1,0 +1,40 @@
+{
+  "hosting": {
+    "site": "kartunstudio-projectnew",
+    "public": "public",
+    "ignore": [
+      "firebase.json",
+      "**/.*",
+      "**/node_modules/**"
+    ],
+    "rewrites": [
+      {
+        "source": "/api/**",
+        "run": {
+          "serviceId": "kartunstudio-backend",
+          "region": "asia-southeast1"
+        }
+      },
+      {
+        "source": "/renders/**",
+        "run": {
+          "serviceId": "kartunstudio-backend",
+          "region": "asia-southeast1"
+        }
+      },
+      {
+        "source": "/health",
+        "run": {
+          "serviceId": "kartunstudio-backend",
+          "region": "asia-southeast1"
+        }
+      },
+      {
+        "source": "**",
+        "destination": "/index.html"
+      }
+    ],
+    "cleanUrls": true,
+    "trailingSlash": false
+  }
+}
