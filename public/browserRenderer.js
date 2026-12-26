@@ -446,8 +446,18 @@
 
   const BUILTIN_3D_BGS = {
     pr_1: 'assets/bg_park.jpg',
-    pr_2: 'assets/bg_kitchen.jpg'
+    pr_2: 'assets/bg_kitchen.jpg',
+    pr_3: 'assets/bg_kitchen.jpg'
   };
+
+  function resolve3dCharUrl(key) {
+    const k = String(key || '').toLowerCase();
+    if (k.includes('dino')) return 'assets/char_dino.png';
+    if (k.includes('kiki')) return 'assets/char_kiki.png';
+    if (k.includes('bobo')) return 'assets/char_bobo.png';
+    if (k.includes('mochi')) return 'assets/char_mochi.png';
+    return BUILTIN_3D_CHARS[key] || null;
+  }
 
   const imageCache = new Map();
   function loadImageSafe(src) {
@@ -465,36 +475,40 @@
   }
 
   function draw3dSpritePuppet(ctx, img, x, y, targetH, t, isActive, phaseOffset = 0, facingDir = 1) {
-    const phase = t * (isActive ? 4.8 : 2.3) + phaseOffset;
-    const hop = isActive ? Math.abs(Math.sin(phase)) * 18 : Math.abs(Math.sin(phase)) * 3.5;
-    const stretchY = isActive ? 1 + 0.065 * Math.sin(phase * 2 - 0.5) : 1 + 0.018 * Math.sin(phase * 2);
+    const breath = Math.sin(t * 2.2 + phaseOffset);
+    const bounceRaw = Math.sin(t * (isActive ? 4.2 : 2.1) + phaseOffset);
+    // Smooth eased hop (cubic feel instead of sharp sine bounce)
+    const hopNorm = Math.pow(Math.abs(bounceRaw), 1.4);
+    const hop = isActive ? hopNorm * 16 : hopNorm * 3;
+    const stretchY = isActive ? 1 + 0.055 * Math.cos(t * 8.4 + phaseOffset) : 1 + 0.015 * breath;
     const squashX = 1 / Math.sqrt(stretchY);
-    const tilt = isActive ? Math.sin(t * 3.2 + phaseOffset) * 0.075 * facingDir : Math.sin(t * 1.4 + phaseOffset) * 0.02;
+    const swayX = isActive ? Math.sin(t * 2.1 + phaseOffset) * 7 : Math.sin(t * 1.1 + phaseOffset) * 2;
+    const tilt = isActive ? Math.sin(t * 2.6 + phaseOffset) * 0.065 * facingDir : Math.sin(t * 1.1 + phaseOffset) * 0.018;
 
     const aspect = img.width / Math.max(1, img.height);
     const dw = targetH * aspect;
     const dh = targetH;
 
     // Ground contact shadow
-    const shadowScale = Math.max(0.62, 1 - hop / 65);
+    const shadowScale = Math.max(0.66, 1 - hop / 60);
     ctx.save();
-    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.30)';
     ctx.beginPath();
-    ctx.ellipse(x, y + dh * 0.44, dw * 0.34 * shadowScale, dh * 0.06 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.ellipse(x + swayX, y + dh * 0.44, dw * 0.34 * shadowScale, dh * 0.06 * shadowScale, 0, 0, Math.PI * 2);
     ctx.fill();
 
     // Active speaker warm rim glow
     if (isActive) {
-      const glow = ctx.createRadialGradient(x, y - hop, dw * 0.08, x, y - hop, dw * 0.56);
-      glow.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+      const glow = ctx.createRadialGradient(x + swayX, y - hop, dw * 0.08, x + swayX, y - hop, dw * 0.56);
+      glow.addColorStop(0, 'rgba(254, 240, 138, 0.32)');
       glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(x, y - hop, dw * 0.56, 0, Math.PI * 2);
+      ctx.arc(x + swayX, y - hop, dw * 0.56, 0, Math.PI * 2);
       ctx.fill();
     }
 
-    ctx.translate(x, y + dh * 0.44 - hop);
+    ctx.translate(x + swayX, y + dh * 0.44 - hop);
     ctx.rotate(tilt);
     ctx.scale(squashX, stretchY);
     ctx.drawImage(img, -dw / 2, -dh * 0.94, dw, dh);
@@ -677,6 +691,11 @@
 
     if (customBgImg) {
       drawCoverImage(ctx, customBgImg, width, height);
+      if ((customAssets.bgPreset || episode.bgAssetId) === 'pr_3') {
+        // Warm cozy twilight tint for Living Room Fort
+        ctx.fillStyle = 'rgba(30, 27, 75, 0.45)';
+        ctx.fillRect(0, 0, width, height);
+      }
     } else {
       drawBackground(ctx, customAssets.bgPreset || episode.bgAssetId || 'pr_1', width, height, elapsedSec);
     }
@@ -776,8 +795,8 @@
     const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
     const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
     const charKey = customAssets.charPreset || episode.charAssetId || 'Mochi';
-    const charSrc = customAssets.charImage || BUILTIN_3D_CHARS[charKey] || null;
-    const compSrc = BUILTIN_3D_CHARS[companionName] || null;
+    const charSrc = customAssets.charImage || resolve3dCharUrl(charKey) || null;
+    const compSrc = resolve3dCharUrl(companionName) || null;
 
     const [customBgImg, customCharImg, companionImg, customPropImg] = await Promise.all([
       loadImageSafe(bgSrc),
@@ -811,8 +830,8 @@
     const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
     const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
     const charKey = customAssets.charPreset || episode.charAssetId || 'Mochi';
-    const charSrc = customAssets.charImage || BUILTIN_3D_CHARS[charKey] || null;
-    const compSrc = BUILTIN_3D_CHARS[companionName] || null;
+    const charSrc = customAssets.charImage || resolve3dCharUrl(charKey) || null;
+    const compSrc = resolve3dCharUrl(companionName) || null;
 
     const [customBgImg, customCharImg, companionImg, customPropImg] = await Promise.all([
       loadImageSafe(bgSrc),
