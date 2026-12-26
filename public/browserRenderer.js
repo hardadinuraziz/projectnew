@@ -1,0 +1,495 @@
+'use strict';
+
+/**
+ * KartunStudio Browser 2.5D Cartoon Video Renderer (100% Free, Zero Backend, Works on Android Chrome)
+ * Renders illustrated 2.5D cartoon characters (Mochi, Kiki, Bobo), parallax backgrounds,
+ * blinking eyes, 6-shape lip-sync mouths, subtitles, and cheerful procedural BGM/SFX
+ * directly into a playable & downloadable MP4/WebM video + .srt subtitle file.
+ */
+(function (global) {
+  function wrapText(ctx, text, maxWidth) {
+    const words = String(text || '').split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = '';
+    for (const w of words) {
+      const test = cur ? cur + ' ' + w : w;
+      if (ctx.measureText(test).width <= maxWidth) {
+        cur = test;
+      } else {
+        if (cur) lines.push(cur);
+        cur = w;
+      }
+    }
+    if (cur) lines.push(cur);
+    return lines.slice(0, 3);
+  }
+
+  function buildVisemes(text, durationSec) {
+    const clean = String(text || '').toUpperCase().replace(/[^A-Z ]/g, '');
+    const map = { A: 'A', E: 'E', I: 'I', O: 'O', U: 'U', M: 'M', B: 'M', P: 'M', ' ': 'REST' };
+    const chars = clean.split('');
+    if (!chars.length) return [{ t: 0, v: 'REST' }];
+    const step = durationSec / chars.length;
+    return chars.map((ch, idx) => ({ t: idx * step, v: map[ch] || (idx % 2 === 0 ? 'A' : 'E') }));
+  }
+
+  function formatSrtTime(sec) {
+    const h = String(Math.floor(sec / 3600)).padStart(2, '0');
+    const m = String(Math.floor((sec % 3600) / 60)).padStart(2, '0');
+    const s = String(Math.floor(sec % 60)).padStart(2, '0');
+    const ms = String(Math.floor((sec % 1) * 1000)).padStart(3, '0');
+    return `${h}:${m}:${s},${ms}`;
+  }
+
+  function buildSrtBlobUrl(segments) {
+    const srtText = segments.map((seg, idx) =>
+      `${idx + 1}\n${formatSrtTime(seg.startSec)} --> ${formatSrtTime(Math.max(seg.startSec + 0.2, seg.endSec - 0.08))}\n${seg.speaker ? `${seg.speaker}: ` : ''}${seg.text}\n`
+    ).join('\n');
+    return URL.createObjectURL(new Blob([srtText], { type: 'text/plain;charset=utf-8' }));
+  }
+
+  function drawRoundedRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawBackground(ctx, bgAssetId, w, h, t) {
+    const cloudShift = (t * 28) % (w + 180);
+
+    if (bgAssetId === 'pr_2') {
+      // Dapur Hangat Pastel
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#FDE68A';
+      ctx.fillRect(0, h * 0.62, w, h * 0.38);
+      ctx.fillStyle = '#BAE6FD';
+      ctx.strokeStyle = '#92400E';
+      ctx.lineWidth = 5;
+      drawRoundedRect(ctx, w * 0.1, h * 0.1, w * 0.35, h * 0.26, 12);
+      ctx.fill();
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(w * 0.275, h * 0.1); ctx.lineTo(w * 0.275, h * 0.36);
+      ctx.moveTo(w * 0.1, h * 0.23); ctx.lineTo(w * 0.45, h * 0.23);
+      ctx.stroke();
+      ctx.fillStyle = '#D97706';
+      ctx.fillRect(0, h * 0.62, w, 12);
+      return;
+    }
+
+    if (bgAssetId === 'pr_3') {
+      // Living Room Cozy Fort
+      ctx.fillStyle = '#312E81';
+      ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#4338CA';
+      ctx.fillRect(0, h * 0.64, w, h * 0.36);
+      ctx.fillStyle = 'rgba(99, 102, 241, 0.55)';
+      ctx.strokeStyle = '#C7D2FE';
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.moveTo(w * 0.08, h * 0.64);
+      ctx.lineTo(w * 0.5, h * 0.18);
+      ctx.lineTo(w * 0.92, h * 0.64);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      const lights = [[0.22, 0.14], [0.42, 0.11], [0.62, 0.11], [0.80, 0.14]];
+      for (const [lx, ly] of lights) {
+        ctx.fillStyle = '#FDE047';
+        ctx.beginPath();
+        ctx.arc(w * lx, h * ly, 6 + Math.sin(t * 4 + lx * 10) * 1.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      return;
+    }
+
+    // Default pr_1: Taman Kompleks Siang
+    const grad = ctx.createLinearGradient(0, 0, 0, h);
+    grad.addColorStop(0, '#38BDF8');
+    grad.addColorStop(0.65, '#E0F2FE');
+    grad.addColorStop(1, '#16A34A');
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, w, h);
+
+    // Sun
+    ctx.fillStyle = '#FDE047';
+    ctx.beginPath();
+    ctx.arc(w * 0.84, h * 0.12, Math.min(w, h) * 0.075, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Clouds
+    const drawCloud = (cx, cy, sc) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.scale(sc, sc);
+      ctx.fillStyle = 'rgba(255,255,255,0.92)';
+      ctx.beginPath(); ctx.ellipse(45, 24, 38, 17, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(32, 16, 17, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(58, 18, 14, 0, Math.PI * 2); ctx.fill();
+      ctx.restore();
+    };
+    drawCloud(cloudShift - 120, h * 0.10, 1);
+    drawCloud(((cloudShift + w * 0.5) % (w + 180)) - 120, h * 0.20, 0.82);
+
+    // Hills
+    ctx.fillStyle = '#4ADE80';
+    ctx.beginPath(); ctx.ellipse(w * 0.25, h * 0.72, w * 0.55, h * 0.18, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#22C55E';
+    ctx.beginPath(); ctx.ellipse(w * 0.78, h * 0.75, w * 0.55, h * 0.19, 0, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = '#16A34A';
+    ctx.fillRect(0, h * 0.72, w, h * 0.28);
+  }
+
+  function drawMouth(ctx, viseme, y) {
+    ctx.lineWidth = 3.2;
+    ctx.strokeStyle = '#1F2937';
+    if (viseme === 'A') {
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath(); ctx.ellipse(0, y + 3, 11, 9, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FCA5A5';
+      ctx.beginPath(); ctx.ellipse(0, y + 7, 6, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+    } else if (viseme === 'O') {
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath(); ctx.arc(0, y + 3, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (viseme === 'E') {
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath(); ctx.moveTo(-12, y); ctx.quadraticCurveTo(0, y + 14, 12, y); ctx.closePath(); ctx.fill(); ctx.stroke();
+    } else if (viseme === 'I') {
+      ctx.fillStyle = '#FFFFFF';
+      drawRoundedRect(ctx, -11, y - 1, 22, 8, 4); ctx.fill(); ctx.stroke();
+    } else if (viseme === 'U') {
+      ctx.fillStyle = '#B91C1C';
+      ctx.beginPath(); ctx.arc(0, y + 3, 5.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else {
+      ctx.beginPath(); ctx.moveTo(-10, y + 1); ctx.quadraticCurveTo(0, y + 9, 10, y + 1); ctx.stroke();
+    }
+  }
+
+  function drawEyes(ctx, isBlinking) {
+    ctx.strokeStyle = '#1F2937';
+    ctx.lineWidth = 3.8;
+    ctx.lineCap = 'round';
+    if (isBlinking) {
+      ctx.beginPath(); ctx.moveTo(-24, -6); ctx.quadraticCurveTo(-18, -1, -12, -6); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(12, -6); ctx.quadraticCurveTo(18, -1, 24, -6); ctx.stroke();
+    } else {
+      for (const ex of [-18, 18]) {
+        ctx.fillStyle = '#1F2937';
+        ctx.beginPath(); ctx.arc(ex, -6, 6.8, 0, Math.PI * 2); ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath(); ctx.arc(ex + 2.5, -9, 2.3, 0, Math.PI * 2); ctx.fill();
+      }
+    }
+  }
+
+  function drawCharacter(ctx, name, x, y, scale, bobY, isBlinking, viseme, isActive) {
+    ctx.save();
+    ctx.translate(x, y + bobY);
+    ctx.scale(scale, scale);
+
+    if (isActive) {
+      ctx.fillStyle = 'rgba(255,255,255,0.18)';
+      ctx.beginPath(); ctx.arc(0, 10, 82, 0, Math.PI * 2); ctx.fill();
+    }
+
+    ctx.strokeStyle = '#1F2937';
+    ctx.lineWidth = 4;
+
+    if (name === 'Kiki') {
+      // Ears
+      for (const [ex, rot] of [[-24, -0.18], [24, 0.18]]) {
+        ctx.save(); ctx.translate(ex, -76); ctx.rotate(rot);
+        ctx.fillStyle = '#FFF1F2'; ctx.beginPath(); ctx.ellipse(0, 0, 15, 40, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#FDA4AF'; ctx.beginPath(); ctx.ellipse(0, 2, 7, 26, 0, 0, Math.PI * 2); ctx.fill();
+        ctx.restore();
+      }
+      // Body & Head
+      ctx.fillStyle = '#38BDF8'; ctx.beginPath(); ctx.ellipse(0, 76, 43, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FFF1F2'; ctx.beginPath(); ctx.arc(0, 0, 53, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = 'rgba(253,164,175,0.75)';
+      ctx.beginPath(); ctx.arc(-30, 8, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(30, 8, 9, 0, Math.PI * 2); ctx.fill();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#FB7185'; ctx.beginPath(); ctx.ellipse(0, 4, 5, 3.5, 0, 0, Math.PI * 2); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 14);
+    } else if (name === 'Bobo') {
+      for (const ex of [-40, 40]) {
+        ctx.fillStyle = '#B45309'; ctx.beginPath(); ctx.arc(ex, -42, 19, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#FDE68A'; ctx.beginPath(); ctx.arc(ex, -42, 9.5, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#92400E'; ctx.beginPath(); ctx.ellipse(0, 76, 46, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#EF4444'; drawRoundedRect(ctx, -35, 42, 70, 15, 7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#B45309'; ctx.beginPath(); ctx.arc(0, 0, 53, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FEF3C7'; ctx.beginPath(); ctx.ellipse(0, 14, 25, 19, 0, 0, Math.PI * 2); ctx.fill();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#1F2937'; ctx.beginPath(); ctx.ellipse(0, 3, 7, 5, 0, 0, Math.PI * 2); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 15);
+    } else {
+      // Mochi (cute golden kitten)
+      const drawEar = (s) => {
+        ctx.fillStyle = '#FBBF24';
+        ctx.beginPath(); ctx.moveTo(s * 48, -24); ctx.lineTo(s * 38, -72); ctx.lineTo(s * 6, -42); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#FCA5A5';
+        ctx.beginPath(); ctx.moveTo(s * 40, -30); ctx.lineTo(s * 35, -58); ctx.lineTo(s * 16, -40); ctx.closePath(); ctx.fill();
+      };
+      drawEar(-1); drawEar(1);
+      ctx.fillStyle = '#10B981'; ctx.beginPath(); ctx.ellipse(0, 76, 45, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FBBF24'; ctx.beginPath(); ctx.arc(0, 52, 8.5, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FDE68A'; ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      // Stripes
+      ctx.strokeStyle = '#D97706'; ctx.lineWidth = 4.5;
+      for (const sx of [-12, 0, 12]) {
+        ctx.beginPath(); ctx.moveTo(sx, -52); ctx.lineTo(sx, -35); ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(251,113,133,0.55)';
+      ctx.beginPath(); ctx.arc(-32, 10, 9, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(32, 10, 9, 0, Math.PI * 2); ctx.fill();
+      // Whiskers
+      ctx.strokeStyle = '#1F2937'; ctx.lineWidth = 2.8;
+      ctx.beginPath();
+      ctx.moveTo(-56, 4); ctx.lineTo(-39, 6); ctx.moveTo(-54, 14); ctx.lineTo(-39, 13);
+      ctx.moveTo(56, 4); ctx.lineTo(39, 6); ctx.moveTo(54, 14); ctx.lineTo(39, 13);
+      ctx.stroke();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#F43F5E';
+      ctx.beginPath(); ctx.moveTo(-5, 2); ctx.lineTo(5, 2); ctx.lineTo(0, 8); ctx.closePath(); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 15);
+    }
+
+    ctx.restore();
+  }
+
+  function scheduleCheerfulAudio(audioCtx, dest, totalDurationSec, episode) {
+    const masterGain = audioCtx.createGain();
+    masterGain.gain.value = 0.7;
+    masterGain.connect(dest);
+
+    const bgmVol = (Number(episode.bgmVol ?? 35) / 100) * (episode.ducking ? 0.14 : 0.22);
+    const notes = [261.63, 293.66, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66];
+    const startT = audioCtx.currentTime + 0.05;
+    let step = 0;
+
+    for (let t = 0; t < totalDurationSec; t += 0.42) {
+      const osc = audioCtx.createOscillator();
+      const g = audioCtx.createGain();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(notes[step % notes.length], startT + t);
+      g.gain.setValueAtTime(0.001, startT + t);
+      g.gain.exponentialRampToValueAtTime(Math.max(0.01, bgmVol), startT + t + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.001, startT + t + 0.36);
+      osc.connect(g);
+      g.connect(masterGain);
+      osc.start(startT + t);
+      osc.stop(startT + t + 0.38);
+      step++;
+    }
+  }
+
+  function pickRecorderMime() {
+    const candidates = [
+      { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+      { mime: 'video/mp4', ext: 'mp4' },
+      { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+      { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+      { mime: 'video/webm', ext: 'webm' }
+    ];
+    if (typeof MediaRecorder === 'undefined') return null;
+    for (const c of candidates) {
+      if (MediaRecorder.isTypeSupported(c.mime)) return c;
+    }
+    return { mime: '', ext: 'webm' };
+  }
+
+  /**
+   * Render cartoon video directly in the browser using Canvas + WebAudio + MediaRecorder.
+   */
+  async function renderCartoonInBrowser(episode, { hd = false, onProgress = () => {} } = {}) {
+    const picked = pickRecorderMime();
+    if (!picked) {
+      throw new Error('Browser ini tidak mendukung MediaRecorder untuk ekspor video.');
+    }
+
+    const isVertical = episode.ratio !== '16:9';
+    const width = hd ? (isVertical ? 720 : 1280) : (isVertical ? 480 : 854);
+    const height = hd ? (isVertical ? 1280 : 720) : (isVertical ? 854 : 480);
+
+    const rawLines = (Array.isArray(episode.lines) && episode.lines.length)
+      ? episode.lines
+      : [{ speaker: 'Mochi', text: episode.title || 'Halo teman-teman!' }];
+
+    const segments = [];
+    let cursor = 0;
+    for (const ln of rawLines) {
+      const words = String(ln.text || '').split(/\s+/).filter(Boolean).length;
+      const dur = Math.max(2.2, Math.min(4.5, words * 0.38 + 1.0));
+      segments.push({
+        speaker: ln.speaker || 'Mochi',
+        text: ln.text || '',
+        startSec: cursor,
+        endSec: cursor + dur,
+        visemes: buildVisemes(ln.text, dur)
+      });
+      cursor += dur;
+    }
+    const totalDurationSec = Math.max(4.0, cursor + 0.5);
+    const srtUrl = buildSrtBlobUrl(segments);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = height;
+    const ctx = canvas.getContext('2d');
+
+    const AudioCtx = global.AudioContext || global.webkitAudioContext;
+    const audioCtx = new AudioCtx();
+    if (audioCtx.state === 'suspended') await audioCtx.resume();
+    const audioDest = audioCtx.createMediaStreamDestination();
+    scheduleCheerfulAudio(audioCtx, audioDest, totalDurationSec, episode);
+
+    const videoStream = canvas.captureStream(30);
+    const combinedStream = new MediaStream([
+      ...videoStream.getVideoTracks(),
+      ...audioDest.stream.getAudioTracks()
+    ]);
+
+    const recorder = picked.mime
+      ? new MediaRecorder(combinedStream, { mimeType: picked.mime, videoBitsPerSecond: hd ? 2800000 : 1400000 })
+      : new MediaRecorder(combinedStream);
+
+    const chunks = [];
+    recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+    const donePromise = new Promise((resolve, reject) => {
+      recorder.onerror = e => reject(e.error || new Error('MediaRecorder error'));
+      recorder.onstop = () => {
+        const blob = new Blob(chunks, { type: picked.mime || 'video/webm' });
+        const videoUrl = URL.createObjectURL(blob);
+        try { audioCtx.close(); } catch (_) {}
+        resolve({
+          videoUrl,
+          srtUrl,
+          ext: picked.ext,
+          probe: {
+            width,
+            height,
+            codec: picked.ext.toUpperCase(),
+            duration: totalDurationSec,
+            sizeBytes: blob.size
+          }
+        });
+      };
+    });
+
+    const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
+    const charScale = isVertical ? (width / 480) * 1.08 : (height / 480) * 1.02;
+
+    recorder.start(200);
+    const t0 = performance.now();
+
+    return new Promise((resolve, reject) => {
+      function drawFrame(now) {
+        const elapsedSec = (now - t0) / 1000;
+        const pct = Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100));
+        onProgress(pct);
+
+        const activeSeg = segments.find(s => elapsedSec >= s.startSec && elapsedSec < s.endSec) || segments[segments.length - 1];
+        const localT = activeSeg ? Math.max(0, elapsedSec - activeSeg.startSec) : 0;
+        let viseme = 'REST';
+        if (activeSeg && activeSeg.visemes) {
+          for (let i = activeSeg.visemes.length - 1; i >= 0; i--) {
+            if (localT >= activeSeg.visemes[i].t) { viseme = activeSeg.visemes[i].v; break; }
+          }
+        }
+
+        const activeSpeaker = activeSeg?.speaker || 'Mochi';
+        const mochiActive = activeSpeaker === 'Mochi' || activeSpeaker === 'Visual';
+        const compActive = activeSpeaker === companionName;
+
+        const bobMochi = Math.sin(elapsedSec * 4.5) * (mochiActive ? 8 : 3);
+        const bobComp = Math.sin(elapsedSec * 4.0 + 1.2) * (compActive ? 8 : 3);
+        const frameIdx = Math.floor(elapsedSec * 30);
+        const blinkMochi = (frameIdx % 95) < 4;
+        const blinkComp = ((frameIdx + 40) % 110) < 4;
+
+        drawBackground(ctx, episode.bgAssetId || 'pr_1', width, height, elapsedSec);
+
+        // Top Episode Pill
+        ctx.fillStyle = 'rgba(15, 17, 21, 0.72)';
+        drawRoundedRect(ctx, 16, 16, Math.min(width - 32, 330), 34, 17);
+        ctx.fill();
+        ctx.fillStyle = '#FDE68A';
+        ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'left';
+        ctx.fillText(`${episode.id} • ${String(episode.title || '').slice(0, 28)}`, 30, 38);
+
+        // Characters
+        const charY = height * (isVertical ? 0.55 : 0.57);
+        drawCharacter(ctx, 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
+        drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.96, bobComp, blinkComp, viseme, compActive);
+
+        // Subtitle Box
+        const fontSize = Math.round(isVertical ? width * 0.042 : height * 0.044);
+        ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        const subLines = wrapText(ctx, activeSeg?.text || episode.title, width * 0.82);
+        const subBoxH = 26 + subLines.length * (fontSize + 7);
+        const subBoxY = height - subBoxH - height * 0.045;
+
+        ctx.fillStyle = 'rgba(15, 17, 21, 0.82)';
+        drawRoundedRect(ctx, width * 0.05, subBoxY, width * 0.90, subBoxH, 14);
+        ctx.fill();
+
+        // Speaker Badge
+        ctx.fillStyle = episode.channelId === 'ch_en' ? '#6366F1' : '#10B981';
+        drawRoundedRect(ctx, width * 0.08, subBoxY - 13, 108, 24, 12);
+        ctx.fill();
+        ctx.fillStyle = '#FFFFFF';
+        ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(activeSpeaker, width * 0.08 + 54, subBoxY + 3);
+
+        // Subtitle Text
+        ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+        ctx.fillStyle = '#FFFFFF';
+        subLines.forEach((line, idx) => {
+          ctx.fillText(line, width * 0.5, subBoxY + 28 + idx * (fontSize + 6));
+        });
+
+        if (elapsedSec < totalDurationSec) {
+          requestAnimationFrame(drawFrame);
+        } else {
+          recorder.stop();
+          donePromise.then(resolve).catch(reject);
+        }
+      }
+      requestAnimationFrame(drawFrame);
+    });
+  }
+
+  function speakDialogueBrowser(episode) {
+    if (!('speechSynthesis' in global)) return false;
+    try {
+      global.speechSynthesis.cancel();
+      const lang = episode.channelId === 'ch_en' ? 'en-US' : 'id-ID';
+      const lines = (episode.lines && episode.lines.length) ? episode.lines : [{ text: episode.title }];
+      for (const ln of lines) {
+        const u = new SpeechSynthesisUtterance(ln.text);
+        u.lang = lang;
+        u.rate = 1.02;
+        u.pitch = ln.speaker === 'Mochi' ? 1.25 : 0.95;
+        global.speechSynthesis.speak(u);
+      }
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  global.KartunBrowserRenderer = {
+    renderCartoonInBrowser,
+    speakDialogueBrowser
+  };
+})(window);

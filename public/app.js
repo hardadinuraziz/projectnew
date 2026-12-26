@@ -466,7 +466,55 @@ let simSuggestions = [];
 let canonWarningText = '';
 let backendHealth = { online: false, gemini_configured: false, ffmpeg_ready: false };
 let renderingEpId = null;
+let renderProgressPct = 0;
 let generatedDraftScript = null;
+
+async function renderCartoonBrowser(epId, hd = false) {
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  const bgm = state.audioAssets.find(a => a.id === ep.bgmAssetId);
+  if (bgm && bgm.blocked_cid) {
+    logAudit('Render Ditolak (blocked_cid)', `Audio "${bgm.name}" berstatus blocked_cid=true`, 'Browser');
+    return showToast(`DITOLAK: Audio "${bgm.name}" berstatus blocked_cid = true!`, 'warn');
+  }
+  if (!window.KartunBrowserRenderer) {
+    return showToast('Renderer browser belum termuat, muat ulang halaman.', 'warn');
+  }
+  renderingEpId = epId;
+  renderProgressPct = 1;
+  renderAll();
+  try {
+    showToast(`Merender video kartun 2.5D langsung di browser (${hd ? '720p HD' : '480p'})...`, 'info');
+    const result = await window.KartunBrowserRenderer.renderCartoonInBrowser(ep, {
+      hd,
+      onProgress: pct => {
+        renderProgressPct = pct;
+        const btn = document.getElementById('browserRenderBtn');
+        if (btn) btn.textContent = `Merender ${pct}%...`;
+      }
+    });
+    ep.renderedVideoUrl = result.videoUrl;
+    ep.renderedSrtUrl = result.srtUrl;
+    ep.renderedExt = result.ext;
+    ep.renderedProbe = result.probe;
+    logAudit('Render Video Browser 2.5D', `${epId} (${result.probe.width}x${result.probe.height} .${result.ext}, ${(result.probe.sizeBytes / 1024).toFixed(0)} KB)`, 'Browser');
+    showToast(`Video kartun siap! (${result.probe.width}x${result.probe.height} .${result.ext}) — klik Unduh atau Putar.`);
+  } catch (err) {
+    showToast(`Render browser gagal: ${err.message}`, 'warn');
+  } finally {
+    renderingEpId = null;
+    renderProgressPct = 0;
+    renderAll();
+  }
+}
+
+function speakEpisodeAudio(epId) {
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  const ok = window.KartunBrowserRenderer && window.KartunBrowserRenderer.speakDialogueBrowser(ep);
+  if (ok) showToast(`Membacakan dialog ${epId} (${ep.channelId === 'ch_en' ? 'EN' : 'ID'})...`, 'info');
+  else playSynthTone(392, `Preview Audio ${epId}`);
+}
 
 async function checkBackendHealth(silent = true) {
   const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
@@ -1609,7 +1657,7 @@ function renderAudioOnlyGate(ep) {
           <h2 style="margin:6px 0 2px;font-size:17px;">${esc(ep.title)}</h2>
           <div style="font-size:12px;color:var(--text-muted);">Hemat 40–60% CPU VPS: dengarkan dialog &amp; JSON viseme sampai mantap sebelum render video per segmen kalimat.</div>
         </div>
-        <button class="btn btn-sm" onclick="playSynthTone(392, 'Preview Audio ${esc(ep.id)}')">${ICONS.sound} Putar Semua</button>
+        <button class="btn btn-sm" onclick="speakEpisodeAudio('${esc(ep.id)}')">${ICONS.sound} Putar Dialog (Suara)</button>
       </div>
 
       <div class="waveform">
@@ -1705,8 +1753,8 @@ function renderVideoReviewPane(ep) {
         ${ep.renderedVideoUrl ? `
           <video controls playsinline style="width:100%;max-width:${ep.ratio === '16:9' ? '520px' : '260px'};border-radius:10px;background:#000;" src="${esc(ep.renderedVideoUrl)}"></video>
           <div class="flex-row" style="justify-content:center;">
-            <span class="badge b-emerald">MP4 Nyata (${ep.renderedProbe ? `${ep.renderedProbe.width}×${ep.renderedProbe.height}` : 'FFmpeg'}) • -14 LUFS</span>
-            <a class="btn btn-xs btn-ch" href="${esc(ep.renderedVideoUrl)}" download="${esc(ep.id)}.mp4" style="text-decoration:none;">Unduh MP4</a>
+            <span class="badge b-emerald">Video Siap (${ep.renderedProbe ? `${ep.renderedProbe.width}×${ep.renderedProbe.height} ${ep.renderedProbe.codec}` : '2.5D'})</span>
+            <a class="btn btn-xs btn-ch" href="${esc(ep.renderedVideoUrl)}" download="${esc(ep.id)}.${esc(ep.renderedExt || 'mp4')}" style="text-decoration:none;">Unduh Video (.${esc(ep.renderedExt || 'mp4')})</a>
             ${ep.renderedSrtUrl ? `<a class="btn btn-xs" href="${esc(ep.renderedSrtUrl)}" download="${esc(ep.id)}.srt" style="text-decoration:none;">Unduh .srt</a>` : ''}
             <button class="btn btn-xs btn-ghost" onclick="delete state.episodes.find(e=>e.id==='${esc(ep.id)}').renderedVideoUrl;renderAll();">Kembali ke Stage 2.5D</button>
           </div>
@@ -1728,38 +1776,28 @@ function renderVideoReviewPane(ep) {
         `}
       </div>
 
-      <!-- Real Free 2.5D Cartoon Render (Edge Neural TTS + FFmpeg) & Optional Omni 1.2 -->
+      <!-- 100% Free Browser 2.5D Cartoon Render (No Server, No Credit Card) + Optional Backend -->
       <div class="card" style="padding:12px;background:var(--input-bg);display:flex;flex-direction:column;gap:10px;">
         <div class="flex-between">
           <div class="flex-row">
-            <span class="badge ${backendHealth.online ? 'b-emerald' : 'b-muted'}">${backendHealth.online ? 'Render Worker 2.5D Online (Gratis)' : 'Backend Offline (Mode Demo)'}</span>
-            <span class="badge b-sky">Suara: Edge Neural TTS (ID/EN Gratis)</span>
+            <span class="badge b-emerald">Render Langsung di Browser (Gratis • Tanpa Server)</span>
+            ${backendHealth.online ? '<span class="badge b-sky">Backend FFmpeg Online</span>' : ''}
           </div>
           <div class="flex-row">
-            <button class="btn btn-sm btn-ch" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','proxy480p')">${renderingEpId === ep.id ? 'Merender Kartun 2.5D...' : 'Render Kartun 2.5D (Gratis • 480p)'}</button>
-            <button class="btn btn-sm" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','master1080p')">Master 1080p</button>
+            <button id="browserRenderBtn" class="btn btn-sm btn-ch" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderCartoonBrowser('${esc(ep.id)}', false)">${renderingEpId === ep.id ? `Merender ${renderProgressPct}%...` : 'Render & Unduh Kartun 2.5D (480p)'}</button>
+            <button class="btn btn-sm" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderCartoonBrowser('${esc(ep.id)}', true)">Render HD 720p</button>
           </div>
         </div>
-        <div class="flex-between" style="padding-top:8px;border-top:1px solid var(--border);">
-          <span style="font-size:11px;color:var(--text-muted);">Opsional (Berbayar API): Gemini Omni 1.2 Flash</span>
-          <div class="flex-row">
-            <select id="omniResSel" class="select" style="width:auto;padding:3px 7px;font-size:11px;">
-              <option value="720p">720p</option>
-              <option value="1080p">1080p</option>
-              <option value="360p">360p</option>
-            </select>
-            <select id="omniDurSel" class="select" style="width:auto;padding:3px 7px;font-size:11px;">
-              <option value="10">10d</option>
-              <option value="5">5d</option>
-              <option value="15">15d</option>
-            </select>
-            <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','generate')">Omni 1.2 AI</button>
-            ${ep.omniInteractionId ? `
-              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','extend')">+8d</button>
-              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="openOmniEditModal('${esc(ep.id)}')">Edit AI</button>
-            ` : ''}
+        ${backendHealth.online ? `
+          <div class="flex-between" style="padding-top:8px;border-top:1px solid var(--border);">
+            <span style="font-size:11px;color:var(--text-muted);">Server Lokal/VPS: FFmpeg + Edge TTS / Omni 1.2</span>
+            <div class="flex-row">
+              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','proxy480p')">FFmpeg 480p</button>
+              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','master1080p')">FFmpeg 1080p</button>
+              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','generate')">Omni 1.2 AI</button>
+            </div>
           </div>
-        </div>
+        ` : ''}
       </div>
 
       <!-- Stage Controls -->
