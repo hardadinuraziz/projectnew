@@ -99,8 +99,16 @@
   <!-- TOAST CONTAINER -->
   <div class="toast-container" id="toastContainer"></div>
 
-  <script src="browserRenderer.js?v=9"></script>
-  <script type="module" src="stage3d.js?v=9"></script>
-  <script src="app.js?v=9"></script>
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.169.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.169.0/examples/jsm/"
+      }
+    }
+  </script>
+  <script src="browserRenderer.js?v=10"></script>
+  <script type="module" src="stage3d.js?v=10"></script>
+  <script src="app.js?v=10"></script>
 </body>
 </html>
