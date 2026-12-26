@@ -394,9 +394,9 @@ function createSeedState() {
       { id: 'm5', channelId: 'ch_en', ep: 'EN-207', status: 'DRAFT_MEMORY', text: 'Rainy day blanket fort built in the living room.' }
     ],
     characters: [
-      { id: 'char_mochi', name: 'Mochi', emoji: '🐱', version: 'v2', scope: 'Lintas Channel', voiceId: 'id-Mochi-Bright / en-Mochi-Cheerful', exprCount: 8, mouthSet: '6 Viseme (A/E/I/O/U/M)', usageCount: 16, cooldown: 'Siap', fallbackPng: 'Mochi_Netral_v1.png' },
-      { id: 'char_kiki', name: 'Kiki', emoji: '🐰', version: 'v1', scope: 'Eksklusif ID', voiceId: 'id-Kiki-Playful', exprCount: 6, mouthSet: '6 Viseme Lengkap', usageCount: 9, cooldown: 'Siap', fallbackPng: 'Kiki_Netral_v1.png' },
-      { id: 'char_bobo', name: 'Bobo', emoji: '🐻', version: 'v1', scope: 'Eksklusif EN', voiceId: 'en-Bobo-Warm', exprCount: 6, mouthSet: '6 Viseme Lengkap', usageCount: 7, cooldown: 'Siap', fallbackPng: 'Bobo_Netral_v1.png' }
+      { id: 'char_mochi', name: 'Mochi', emoji: '🐱', imageDataUrl: 'assets/char_mochi.png', version: 'v2', scope: 'Lintas Channel', voiceId: 'id-Mochi-Bright / en-Mochi-Cheerful', exprCount: 8, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 16, cooldown: 'Siap', fallbackPng: 'Mochi_Netral_v1.png' },
+      { id: 'char_kiki', name: 'Kiki', emoji: '🐰', imageDataUrl: 'assets/char_kiki.png', version: 'v1', scope: 'Eksklusif ID', voiceId: 'id-Kiki-Playful', exprCount: 6, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 9, cooldown: 'Siap', fallbackPng: 'Kiki_Netral_v1.png' },
+      { id: 'char_bobo', name: 'Bobo', emoji: '🐻', imageDataUrl: 'assets/char_bobo.png', version: 'v1', scope: 'Eksklusif EN', voiceId: 'en-Bobo-Warm', exprCount: 6, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 7, cooldown: 'Siap', fallbackPng: 'Bobo_Netral_v1.png' }
     ],
     audioAssets: [
       { id: 'aud_1', name: 'Sunny Marimba Loop', type: 'BGM', scope: 'Lintas Channel', license: 'CC-BY 4.0 (Atribusi Otomatis)', usageCount: 12, cooldown: 'Siap', blocked_cid: false, freq: 330 },

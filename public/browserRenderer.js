@@ -433,15 +433,72 @@
     ctx.restore();
   }
 
+  const BUILTIN_3D_CHARS = {
+    Mochi: 'assets/char_mochi.png',
+    char_mochi: 'assets/char_mochi.png',
+    Kiki: 'assets/char_kiki.png',
+    char_kiki: 'assets/char_kiki.png',
+    Bobo: 'assets/char_bobo.png',
+    char_bobo: 'assets/char_bobo.png',
+    dino: 'assets/char_dino.png',
+    Dino: 'assets/char_dino.png'
+  };
+
+  const BUILTIN_3D_BGS = {
+    pr_1: 'assets/bg_park.jpg',
+    pr_2: 'assets/bg_kitchen.jpg'
+  };
+
+  const imageCache = new Map();
   function loadImageSafe(src) {
     if (!src) return Promise.resolve(null);
-    return new Promise(resolve => {
+    if (imageCache.has(src)) return imageCache.get(src);
+    const p = new Promise(resolve => {
       const img = new Image();
       img.crossOrigin = 'anonymous';
       img.onload = () => resolve(img);
       img.onerror = () => resolve(null);
       img.src = src;
     });
+    imageCache.set(src, p);
+    return p;
+  }
+
+  function draw3dSpritePuppet(ctx, img, x, y, targetH, t, isActive, phaseOffset = 0, facingDir = 1) {
+    const phase = t * (isActive ? 4.8 : 2.3) + phaseOffset;
+    const hop = isActive ? Math.abs(Math.sin(phase)) * 18 : Math.abs(Math.sin(phase)) * 3.5;
+    const stretchY = isActive ? 1 + 0.065 * Math.sin(phase * 2 - 0.5) : 1 + 0.018 * Math.sin(phase * 2);
+    const squashX = 1 / Math.sqrt(stretchY);
+    const tilt = isActive ? Math.sin(t * 3.2 + phaseOffset) * 0.075 * facingDir : Math.sin(t * 1.4 + phaseOffset) * 0.02;
+
+    const aspect = img.width / Math.max(1, img.height);
+    const dw = targetH * aspect;
+    const dh = targetH;
+
+    // Ground contact shadow
+    const shadowScale = Math.max(0.62, 1 - hop / 65);
+    ctx.save();
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.28)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + dh * 0.44, dw * 0.34 * shadowScale, dh * 0.06 * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Active speaker warm rim glow
+    if (isActive) {
+      const glow = ctx.createRadialGradient(x, y - hop, dw * 0.08, x, y - hop, dw * 0.56);
+      glow.addColorStop(0, 'rgba(254, 240, 138, 0.34)');
+      glow.addColorStop(1, 'rgba(254, 240, 138, 0)');
+      ctx.fillStyle = glow;
+      ctx.beginPath();
+      ctx.arc(x, y - hop, dw * 0.56, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.translate(x, y + dh * 0.44 - hop);
+    ctx.rotate(tilt);
+    ctx.scale(squashX, stretchY);
+    ctx.drawImage(img, -dw / 2, -dh * 0.94, dw, dh);
+    ctx.restore();
   }
 
   function drawCoverImage(ctx, img, w, h) {
@@ -586,7 +643,7 @@
   }
 
   function renderFullCartoonFrame(ctx, {
-    width, height, elapsedSec, segments, episode, customAssets, customBgImg, customCharImg, customPropImg,
+    width, height, elapsedSec, segments, episode, customAssets, customBgImg, customCharImg, companionImg, customPropImg,
     camMode = 'wide', showSrt = true
   }) {
     const isVertical = height > width;
@@ -610,9 +667,8 @@
     const blinkMochi = (frameIdx % 95) < 4;
     const blinkComp = ((frameIdx + 40) % 110) < 4;
 
-    // Smooth camera pan/zoom
-    const camZoom = camMode === 'closeup' ? 1.24 : camMode === 'medium' ? 1.11 : 1.02 + Math.sin(elapsedSec * 0.6) * 0.02;
-    const camPanX = Math.sin(elapsedSec * 0.8) * (camMode === 'wide' ? 6 : 12);
+    const camZoom = camMode === 'closeup' ? 1.24 : camMode === 'medium' ? 1.11 : 1.03 + Math.sin(elapsedSec * 0.6) * 0.025;
+    const camPanX = Math.sin(elapsedSec * 0.75) * (camMode === 'wide' ? 8 : 14);
 
     ctx.save();
     ctx.translate(width / 2 + camPanX, height / 2);
@@ -627,16 +683,20 @@
 
     drawSparkles(ctx, width, height, elapsedSec);
 
-    const charY = height * (isVertical ? 0.54 : 0.56);
+    const charY = height * (isVertical ? 0.58 : 0.56);
+    const spriteH = height * (isVertical ? 0.34 : 0.56);
+
     if (customCharImg) {
-      const hop = Math.abs(Math.sin(elapsedSec * 4.2)) * (mochiActive ? 14 : 4);
-      const cw = width * (isVertical ? 0.42 : 0.24);
-      const ch = cw * (customCharImg.height / Math.max(1, customCharImg.width));
-      ctx.drawImage(customCharImg, width * (isVertical ? 0.14 : 0.22), charY - ch * 0.5 - hop, cw, ch);
+      draw3dSpritePuppet(ctx, customCharImg, width * (isVertical ? 0.31 : 0.34), charY, spriteH, elapsedSec, mochiActive, 0, 1);
     } else {
       drawCharacter(ctx, customAssets.charPreset || 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, elapsedSec, blinkMochi, viseme, mochiActive, 0);
     }
-    drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.95, elapsedSec, blinkComp, viseme, compActive, 1.4);
+
+    if (companionImg) {
+      draw3dSpritePuppet(ctx, companionImg, width * (isVertical ? 0.70 : 0.66), charY, spriteH * 0.96, elapsedSec, compActive, 1.5, -1);
+    } else {
+      drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.95, elapsedSec, blinkComp, viseme, compActive, 1.4);
+    }
 
     if (customPropImg) {
       const pw = width * (isVertical ? 0.26 : 0.16);
@@ -713,9 +773,16 @@
     }
     const loopDur = Math.max(3.5, cursor);
 
-    const [customBgImg, customCharImg, customPropImg] = await Promise.all([
-      loadImageSafe(customAssets.bgImage),
-      loadImageSafe(customAssets.charImage),
+    const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
+    const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
+    const charKey = customAssets.charPreset || episode.charAssetId || 'Mochi';
+    const charSrc = customAssets.charImage || BUILTIN_3D_CHARS[charKey] || null;
+    const compSrc = BUILTIN_3D_CHARS[companionName] || null;
+
+    const [customBgImg, customCharImg, companionImg, customPropImg] = await Promise.all([
+      loadImageSafe(bgSrc),
+      loadImageSafe(charSrc),
+      loadImageSafe(compSrc),
       loadImageSafe(customAssets.propImage)
     ]);
 
@@ -725,7 +792,7 @@
       const elapsedSec = playing ? (((now - t0) / 1000) * speed) % loopDur : 0.4;
       renderFullCartoonFrame(ctx, {
         width, height, elapsedSec, segments, episode, customAssets,
-        customBgImg, customCharImg, customPropImg, camMode, showSrt
+        customBgImg, customCharImg, companionImg, customPropImg, camMode, showSrt
       });
       if (playing) liveRafId = requestAnimationFrame(tick);
     }
@@ -741,9 +808,16 @@
       throw new Error('Browser ini tidak mendukung MediaRecorder untuk ekspor video.');
     }
 
-    const [customBgImg, customCharImg, customPropImg] = await Promise.all([
-      loadImageSafe(customAssets.bgImage),
-      loadImageSafe(customAssets.charImage),
+    const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
+    const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
+    const charKey = customAssets.charPreset || episode.charAssetId || 'Mochi';
+    const charSrc = customAssets.charImage || BUILTIN_3D_CHARS[charKey] || null;
+    const compSrc = BUILTIN_3D_CHARS[companionName] || null;
+
+    const [customBgImg, customCharImg, companionImg, customPropImg] = await Promise.all([
+      loadImageSafe(bgSrc),
+      loadImageSafe(charSrc),
+      loadImageSafe(compSrc),
       loadImageSafe(customAssets.propImage)
     ]);
 
@@ -828,7 +902,7 @@
 
         renderFullCartoonFrame(ctx, {
           width, height, elapsedSec, segments, episode, customAssets,
-          customBgImg, customCharImg, customPropImg, camMode: 'wide', showSrt: true
+          customBgImg, customCharImg, companionImg, customPropImg, camMode: 'wide', showSrt: true
         });
 
         if (elapsedSec < totalDurationSec) {
