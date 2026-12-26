@@ -202,7 +202,9 @@ app.post('/api/episodes/:id/render', async (req, res) => {
       id: epId,
       channelId: body.channelId || existing.channelId || 'ch_id',
       title: body.title || existing.title || epId,
+      mode: body.mode || existing.mode || 'Dialog + Lip-Sync',
       ratio: body.ratio || existing.ratio || '9:16',
+      bgAssetId: body.bgAssetId || existing.bgAssetId || 'pr_1',
       duration: body.duration || existing.duration || 6,
       vocalVol: body.vocalVol ?? existing.vocalVol ?? 100,
       bgmVol: body.bgmVol ?? existing.bgmVol ?? 35,
@@ -215,8 +217,7 @@ app.post('/api/episodes/:id/render', async (req, res) => {
     const result = await renderEpisodeVideo({
       episode,
       quality,
-      outputDir: RENDERS_DIR,
-      ttsWavPaths: existing.ttsWavPaths || []
+      outputDir: RENDERS_DIR
     });
 
     episode.videoPath = result.mp4Path;
@@ -237,6 +238,7 @@ app.post('/api/episodes/:id/render', async (req, res) => {
       ok: true,
       episode_id: epId,
       quality,
+      ttsEngine: result.ttsEngine,
       videoUrl: result.videoUrl,
       srtUrl: result.srtUrl,
       loudness: result.loudness,

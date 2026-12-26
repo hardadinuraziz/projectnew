@@ -548,7 +548,9 @@ async function renderEpisodeLive(epId, quality = 'proxy480p') {
       body: JSON.stringify({
         channelId: ep.channelId,
         title: ep.title,
+        mode: ep.mode,
         ratio: ep.ratio,
+        bgAssetId: ep.bgAssetId || 'pr_1',
         duration: Math.min(ep.duration || 6, 12),
         vocalVol: ep.vocalVol,
         bgmVol: ep.bgmVol,
@@ -1726,37 +1728,36 @@ function renderVideoReviewPane(ep) {
         `}
       </div>
 
-      <!-- Real AI Video (Gemini Omni 1.2 Flash) & FFmpeg Render Controls -->
+      <!-- Real Free 2.5D Cartoon Render (Edge Neural TTS + FFmpeg) & Optional Omni 1.2 -->
       <div class="card" style="padding:12px;background:var(--input-bg);display:flex;flex-direction:column;gap:10px;">
         <div class="flex-between">
           <div class="flex-row">
-            <span class="badge ${backendHealth.online ? 'b-emerald' : 'b-muted'}">${backendHealth.online ? 'Backend Online' : 'Backend Offline (Mode Demo)'}</span>
-            <span class="badge ${backendHealth.gemini_configured ? 'b-gold' : 'b-muted'}">Gemini Omni 1.2: ${backendHealth.gemini_configured ? 'LIVE' : 'Isi GEMINI_API_KEY'}</span>
+            <span class="badge ${backendHealth.online ? 'b-emerald' : 'b-muted'}">${backendHealth.online ? 'Render Worker 2.5D Online (Gratis)' : 'Backend Offline (Mode Demo)'}</span>
+            <span class="badge b-sky">Suara: Edge Neural TTS (ID/EN Gratis)</span>
           </div>
           <div class="flex-row">
-            <select id="omniResSel" class="select" style="width:auto;padding:4px 8px;font-size:11px;">
-              <option value="720p">720p (Default)</option>
-              <option value="1080p">1080p HD</option>
-              <option value="360p">360p Cepat</option>
-            </select>
-            <select id="omniDurSel" class="select" style="width:auto;padding:4px 8px;font-size:11px;">
-              <option value="10">10 detik</option>
-              <option value="5">5 detik</option>
-              <option value="15">15 detik</option>
-            </select>
+            <button class="btn btn-sm btn-ch" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','proxy480p')">${renderingEpId === ep.id ? 'Merender Kartun 2.5D...' : 'Render Kartun 2.5D (Gratis • 480p)'}</button>
+            <button class="btn btn-sm" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','master1080p')">Master 1080p</button>
           </div>
         </div>
-        <div class="flex-between">
+        <div class="flex-between" style="padding-top:8px;border-top:1px solid var(--border);">
+          <span style="font-size:11px;color:var(--text-muted);">Opsional (Berbayar API): Gemini Omni 1.2 Flash</span>
           <div class="flex-row">
-            <button class="btn btn-sm btn-primary" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','generate')">${renderingEpId === ep.id ? 'Membuat Video AI...' : 'Generate Video Kartun AI (Omni 1.2)'}</button>
+            <select id="omniResSel" class="select" style="width:auto;padding:3px 7px;font-size:11px;">
+              <option value="720p">720p</option>
+              <option value="1080p">1080p</option>
+              <option value="360p">360p</option>
+            </select>
+            <select id="omniDurSel" class="select" style="width:auto;padding:3px 7px;font-size:11px;">
+              <option value="10">10d</option>
+              <option value="5">5d</option>
+              <option value="15">15d</option>
+            </select>
+            <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','generate')">Omni 1.2 AI</button>
             ${ep.omniInteractionId ? `
-              <button class="btn btn-xs btn-ch" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','extend')">Perpanjang +8d</button>
-              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="openOmniEditModal('${esc(ep.id)}')">Edit Video AI</button>
+              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="generateOmniVideoLive('${esc(ep.id)}','extend')">+8d</button>
+              <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="openOmniEditModal('${esc(ep.id)}')">Edit AI</button>
             ` : ''}
-          </div>
-          <div class="flex-row">
-            <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','proxy480p')">Render 480p (FFmpeg)</button>
-            <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','master1080p')">Master 1080p</button>
           </div>
         </div>
       </div>
