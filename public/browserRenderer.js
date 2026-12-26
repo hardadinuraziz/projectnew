@@ -764,6 +764,174 @@
     }
   }
 
+  const DRAMA_ID_ASSETS = {
+    ibu: 'assets/ind_ibu_daster.png',
+    bapak: 'assets/ind_bapak_kemeja.png',
+    peci: 'assets/ind_bapak_peci.png',
+    bgTeras: 'assets/ind_bg_teras.jpg',
+    bgRuangTamu: 'assets/ind_bg_ruangtamu.jpg'
+  };
+
+  function drawViralIndonesianSubtitles(ctx, text, w, h) {
+    const isVertical = h > w;
+    const fontSize = Math.round(isVertical ? w * 0.056 : h * 0.062);
+    ctx.font = `900 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.lineJoin = 'round';
+
+    const lines = wrapText(ctx, text, w * 0.84);
+    const startY = h * (isVertical ? 0.72 : 0.78) - ((lines.length - 1) * (fontSize + 8)) / 2;
+
+    lines.forEach((line, lineIdx) => {
+      const y = startY + lineIdx * (fontSize + 9);
+      const words = line.split(' ');
+      const isLastLine = lineIdx === lines.length - 1;
+      const highlightIdx = isLastLine && words.length > 1 ? words.length - 1 : -1;
+
+      // Measure full line to render each word with black outline + yellow highlight on keyword
+      const totalW = ctx.measureText(line).width;
+      let curX = (w - totalW) / 2;
+
+      words.forEach((word, wIdx) => {
+        const piece = wIdx < words.length - 1 ? word + ' ' : word;
+        const pw = ctx.measureText(piece).width;
+        const cx = curX + pw / 2;
+
+        ctx.lineWidth = Math.max(5, Math.round(fontSize * 0.24));
+        ctx.strokeStyle = '#0A0A0A';
+        ctx.strokeText(piece, cx, y);
+
+        ctx.fillStyle = wIdx === highlightIdx ? '#FACC15' : '#FFFFFF';
+        ctx.fillText(piece, cx, y);
+        curX += pw;
+      });
+    });
+  }
+
+  function drawDramaCutoutPuppet(ctx, img, x, y, targetH, t, isActive, phase = 0, flipX = false) {
+    const breath = Math.sin(t * 2.1 + phase);
+    const talkBob = isActive ? Math.abs(Math.sin(t * 5.2 + phase)) * 5.5 : 0;
+    const tilt = isActive ? Math.sin(t * 2.6 + phase) * 0.028 : Math.sin(t * 1.1 + phase) * 0.008;
+    const scaleY = 1 + (isActive ? 0.016 * Math.sin(t * 4.4 + phase) : 0.008 * breath);
+    const scaleX = (flipX ? -1 : 1) * (1 / Math.sqrt(scaleY));
+
+    const aspect = img.width / Math.max(1, img.height);
+    const dw = targetH * aspect;
+    const dh = targetH;
+
+    ctx.save();
+    ctx.translate(x, y + dh * 0.5 - talkBob);
+    ctx.rotate(tilt);
+    ctx.scale(scaleX, scaleY);
+    if (!isActive) {
+      ctx.filter = 'brightness(0.88)';
+    }
+    ctx.drawImage(img, -dw / 2, -dh, dw, dh);
+    ctx.filter = 'none';
+    ctx.restore();
+  }
+
+  function renderDrama2dFrame(ctx, {
+    width, height, elapsedSec, segments, episode, dramaImgs, camMode = 'wide', showSrt = true
+  }) {
+    const isVertical = height > width;
+    let segIdx = segments.findIndex(s => elapsedSec >= s.startSec && elapsedSec < s.endSec);
+    if (segIdx < 0) segIdx = segments.length - 1;
+    const activeSeg = segments[segIdx];
+    const segDur = Math.max(1, activeSeg.endSec - activeSeg.startSec);
+    const segProgress = Math.min(1, Math.max(0, (elapsedSec - activeSeg.startSec) / segDur));
+
+    const leftActive = segIdx % 2 === 0;
+    // Automatic cinematic shot cuts like sagara.studios1:
+    // Seg 0 = Wide 2-shot, Seg 1 = Medium Close-up on right speaker, Seg 2 = Dramatic Close-up!
+    const shotType = camMode !== 'wide'
+      ? camMode
+      : (segIdx === 0 ? 'wide' : segIdx === 1 ? 'medium' : 'closeup');
+
+    const bgImg = segIdx % 2 === 0 ? dramaImgs.bgTeras : dramaImgs.bgRuangTamu;
+    const leftImg = dramaImgs.bapak;
+    const rightImg = dramaImgs.ibu;
+
+    // Smooth Ken Burns zoom per shot
+    const kbZoom = shotType === 'closeup'
+      ? 1.18 + segProgress * 0.08
+      : shotType === 'medium'
+        ? 1.08 + segProgress * 0.06
+        : 1.02 + segProgress * 0.04;
+    const panX = shotType === 'wide' ? Math.sin(elapsedSec * 0.4) * 5 : (leftActive ? 14 : -14);
+
+    ctx.save();
+    ctx.translate(width / 2 + panX, height / 2);
+    ctx.scale(kbZoom, kbZoom);
+    ctx.translate(-width / 2, -height / 2);
+
+    if (bgImg) {
+      drawCoverImage(ctx, bgImg, width, height);
+    } else {
+      ctx.fillStyle = '#3F4A3C';
+      ctx.fillRect(0, 0, width, height);
+    }
+
+    // Characters framed by shot type
+    if (shotType === 'closeup') {
+      const heroImg = leftActive ? leftImg : rightImg;
+      if (heroImg) {
+        drawDramaCutoutPuppet(ctx, heroImg, width * 0.50, height * (isVertical ? 0.62 : 0.66), height * (isVertical ? 0.72 : 0.92), elapsedSec, true, 0, false);
+      }
+    } else if (shotType === 'medium') {
+      const heroImg = leftActive ? leftImg : rightImg;
+      const fgImg = leftActive ? rightImg : leftImg;
+      if (heroImg) {
+        drawDramaCutoutPuppet(ctx, heroImg, width * 0.46, height * (isVertical ? 0.58 : 0.60), height * (isVertical ? 0.58 : 0.78), elapsedSec, true, 0, false);
+      }
+      // Over-the-shoulder foreground listener silhouette/cutout
+      if (fgImg) {
+        ctx.save();
+        ctx.globalAlpha = 0.92;
+        drawDramaCutoutPuppet(ctx, fgImg, width * 0.86, height * (isVertical ? 0.74 : 0.78), height * (isVertical ? 0.55 : 0.72), elapsedSec, false, 1.5, false);
+        ctx.restore();
+      }
+    } else {
+      // Wide two-shot: Bapak on left, Ibu on right
+      const charH = height * (isVertical ? 0.48 : 0.68);
+      const baseY = height * (isVertical ? 0.58 : 0.60);
+      if (leftImg) drawDramaCutoutPuppet(ctx, leftImg, width * (isVertical ? 0.28 : 0.33), baseY, charH, elapsedSec, leftActive, 0, false);
+      if (rightImg) drawDramaCutoutPuppet(ctx, rightImg, width * (isVertical ? 0.72 : 0.67), baseY, charH, elapsedSec, !leftActive, 1.4, false);
+    }
+
+    ctx.restore();
+
+    // Soft dramatic cinematic vignette (signature sagara.studios1 look)
+    const vig = ctx.createRadialGradient(width * 0.5, height * 0.45, Math.min(width, height) * 0.25, width * 0.5, height * 0.5, Math.max(width, height) * 0.78);
+    vig.addColorStop(0, 'rgba(0,0,0,0)');
+    vig.addColorStop(1, 'rgba(12, 10, 8, 0.58)');
+    ctx.fillStyle = vig;
+    ctx.fillRect(0, 0, width, height);
+
+    // Subtle studio watermark top-left
+    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`KARTUNSTUDIO • DRAMA 2D`, 16, 26);
+
+    // Viral Indonesian outlined subtitle with yellow keyword highlight
+    if (showSrt && activeSeg) {
+      drawViralIndonesianSubtitles(ctx, activeSeg.text, width, height);
+    }
+  }
+
+  async function loadDramaAssets(customAssets = {}) {
+    const [ibu, bapak, peci, bgTeras, bgRuangTamu] = await Promise.all([
+      loadImageSafe(DRAMA_ID_ASSETS.ibu),
+      loadImageSafe(customAssets.charPreset === 'peci' ? DRAMA_ID_ASSETS.peci : DRAMA_ID_ASSETS.bapak),
+      loadImageSafe(DRAMA_ID_ASSETS.peci),
+      loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgTeras),
+      loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgRuangTamu)
+    ]);
+    return { ibu, bapak, peci, bgTeras, bgRuangTamu };
+  }
+
   let liveRafId = null;
   function stopLiveStagePreview() {
     if (liveRafId) {
@@ -772,7 +940,7 @@
     }
   }
 
-  async function startLiveStagePreview(canvas, episode, { customAssets = {}, playing = true, speed = 1, camMode = 'wide', showSrt = true } = {}) {
+  async function startLiveStagePreview(canvas, episode, { customAssets = {}, playing = true, speed = 1, camMode = 'wide', showSrt = true, styleMode = 'drama_2d' } = {}) {
     stopLiveStagePreview();
     if (!canvas) return;
     const ctx = canvas.getContext('2d');
@@ -781,16 +949,29 @@
 
     const rawLines = (Array.isArray(episode.lines) && episode.lines.length)
       ? episode.lines
-      : [{ speaker: 'Mochi', text: episode.title || 'Halo teman-teman!' }];
+      : [{ speaker: 'Ibu', text: episode.title || 'Pak Arman kan sudah janji!' }];
     const segments = [];
     let cursor = 0;
     for (const ln of rawLines) {
       const words = String(ln.text || '').split(/\s+/).filter(Boolean).length;
-      const dur = Math.max(2.2, Math.min(4.5, words * 0.38 + 1.0));
-      segments.push({ speaker: ln.speaker || 'Mochi', text: ln.text || '', startSec: cursor, endSec: cursor + dur, visemes: buildVisemes(ln.text, dur) });
+      const dur = Math.max(2.4, Math.min(4.6, words * 0.4 + 1.1));
+      segments.push({ speaker: ln.speaker || 'Ibu', text: ln.text || '', startSec: cursor, endSec: cursor + dur, visemes: buildVisemes(ln.text, dur) });
       cursor += dur;
     }
     const loopDur = Math.max(3.5, cursor);
+
+    if (styleMode === 'drama_2d') {
+      const dramaImgs = await loadDramaAssets(customAssets);
+      const t0 = performance.now();
+      function tickDrama(now) {
+        if (!document.body.contains(canvas)) { stopLiveStagePreview(); return; }
+        const elapsedSec = playing ? (((now - t0) / 1000) * speed) % loopDur : 0.4;
+        renderDrama2dFrame(ctx, { width, height, elapsedSec, segments, episode, dramaImgs, camMode, showSrt });
+        if (playing) liveRafId = requestAnimationFrame(tickDrama);
+      }
+      liveRafId = requestAnimationFrame(tickDrama);
+      return;
+    }
 
     const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
     const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
@@ -821,11 +1002,13 @@
   /**
    * Render cartoon video directly in the browser using Canvas + WebAudio + MediaRecorder.
    */
-  async function renderCartoonInBrowser(episode, { hd = false, customAssets = {}, onProgress = () => {} } = {}) {
+  async function renderCartoonInBrowser(episode, { hd = false, customAssets = {}, styleMode = 'drama_2d', onProgress = () => {} } = {}) {
     const picked = pickRecorderMime();
     if (!picked) {
       throw new Error('Browser ini tidak mendukung MediaRecorder untuk ekspor video.');
     }
+
+    const dramaImgs = styleMode === 'drama_2d' ? await loadDramaAssets(customAssets) : null;
 
     const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
     const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
@@ -919,10 +1102,14 @@
         const pct = Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100));
         onProgress(pct);
 
-        renderFullCartoonFrame(ctx, {
-          width, height, elapsedSec, segments, episode, customAssets,
-          customBgImg, customCharImg, companionImg, customPropImg, camMode: 'wide', showSrt: true
-        });
+        if (styleMode === 'drama_2d' && dramaImgs) {
+          renderDrama2dFrame(ctx, { width, height, elapsedSec, segments, episode, dramaImgs, camMode: 'wide', showSrt: true });
+        } else {
+          renderFullCartoonFrame(ctx, {
+            width, height, elapsedSec, segments, episode, customAssets,
+            customBgImg, customCharImg, companionImg, customPropImg, camMode: 'wide', showSrt: true
+          });
+        }
 
         if (elapsedSec < totalDurationSec) {
           requestAnimationFrame(drawFrame);

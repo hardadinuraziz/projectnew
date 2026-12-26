@@ -55,7 +55,7 @@ function createSeedState() {
     createBgId: 'pr_1',
     createCharId: 'char_mochi',
     createPropId: 'pr_4',
-    stageRenderMode: '3d_rig',
+    stageRenderMode: 'drama_2d',
     createNewPropNote: '',
     manualOpen: false,
     memOpen: false,
@@ -501,14 +501,15 @@ async function renderCartoonBrowser(epId, hd = false) {
   renderAll();
   try {
     const liveCanvas = document.getElementById('liveCartoonCanvas');
-    const use3dRecorder = (state.stageRenderMode || '3d_rig') === '3d_rig'
+    const activeMode = state.stageRenderMode || 'drama_2d';
+    const use3dRecorder = activeMode === '3d_rig'
       && liveCanvas
       && window.Kartun3DStage
       && window.Kartun3DStage.record3dRigVideo;
 
     showToast(use3dRecorder
       ? 'Merekam video 3D Rig WebGL langsung di browser...'
-      : `Merender video kartun 2.5D langsung di browser (${hd ? '720p HD' : '480p'})...`, 'info');
+      : `Merender video ${activeMode === 'drama_2d' ? 'Drama 2D Indonesia' : 'Kartun 2.5D'} (${hd ? '720p HD' : '480p'})...`, 'info');
 
     const result = use3dRecorder
       ? await window.Kartun3DStage.record3dRigVideo(liveCanvas, ep, {
@@ -521,6 +522,7 @@ async function renderCartoonBrowser(epId, hd = false) {
       : await window.KartunBrowserRenderer.renderCartoonInBrowser(ep, {
           hd,
           customAssets,
+          styleMode: activeMode,
           onProgress: pct => {
             renderProgressPct = pct;
             const btn = document.getElementById('browserRenderBtn');
@@ -774,7 +776,13 @@ function loadState() {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (parsed && parsed.channels && parsed.episodes) return parsed;
+      if (parsed && parsed.channels && parsed.episodes) {
+        if (!parsed.drama2dMigrated) {
+          parsed.stageRenderMode = 'drama_2d';
+          parsed.drama2dMigrated = true;
+        }
+        return parsed;
+      }
     }
   } catch (e) {}
   return createSeedState();
@@ -967,7 +975,8 @@ function mountLiveCartoonStage(attempt = 0) {
     glbUrl: glbClip?.glbUrl || null
   };
 
-  if ((state.stageRenderMode || '3d_rig') === '3d_rig') {
+  const activeMode = state.stageRenderMode || 'drama_2d';
+  if (activeMode === '3d_rig') {
     if (window.Kartun3DStage && window.Kartun3DStage.mount3dRigStage) {
       window.Kartun3DStage.mount3dRigStage(canvas, ep, {
         playing: previewPlaying,
@@ -990,6 +999,7 @@ function mountLiveCartoonStage(attempt = 0) {
       speed: previewSpeed,
       camMode: previewCam,
       showSrt,
+      styleMode: activeMode,
       customAssets
     });
   }
@@ -1950,7 +1960,11 @@ function renderVideoReviewPane(ep) {
           <button class="btn btn-sm btn-ch" onclick="previewPlaying=!previewPlaying;renderAll();">${previewPlaying ? ICONS.pause + ' Jeda' : ICONS.play + ' Putar'} ${previewSpeed}×</button>
           <button class="btn btn-xs" onclick="previewSpeed=previewSpeed===1?1.5:1;renderAll();">${previewSpeed === 1 ? '1.5×' : '1×'}</button>
           <button class="btn btn-xs" onclick="previewCam=previewCam==='wide'?'medium':previewCam==='medium'?'closeup':'wide';renderAll();">Kamera: ${previewCam}</button>
-          <button class="btn btn-xs ${(state.stageRenderMode || '3d_rig') === '3d_rig' ? 'btn-ch' : ''}" onclick="state.stageRenderMode=(state.stageRenderMode||'3d_rig')==='3d_rig'?'2d_pixar':'3d_rig';saveState();renderAll();">${(state.stageRenderMode || '3d_rig') === '3d_rig' ? 'Mode: 3D Rig Bertulang' : 'Mode: 2.5D Sprite'}</button>
+          <select class="select" style="width:auto;padding:3px 8px;font-size:11px;font-weight:700;" onchange="state.stageRenderMode=this.value;saveState();renderAll();">
+            <option value="drama_2d" ${(state.stageRenderMode || 'drama_2d') === 'drama_2d' ? 'selected' : ''}>Style: Drama 2D Indonesia</option>
+            <option value="2d_pixar" ${state.stageRenderMode === '2d_pixar' ? 'selected' : ''}>Style: 3D Pixar Sprite</option>
+            <option value="3d_rig" ${state.stageRenderMode === '3d_rig' ? 'selected' : ''}>Style: 3D Rig Bertulang</option>
+          </select>
         </div>
         <div class="flex-row">
           <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${showSrt ? 'checked' : ''} onchange="showSrt=this.checked;renderAll();" /> Subtitle .srt</label>
