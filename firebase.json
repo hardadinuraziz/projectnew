@@ -1,5 +1,6 @@
 {
   "hosting": {
+    "site": "kartunstudio-projectnew",
     "public": "public",
     "ignore": [
       "firebase.json",
