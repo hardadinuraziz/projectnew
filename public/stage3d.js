@@ -542,7 +542,104 @@ async function mount3dRigStage(canvas, episode, { customAssets = {}, playing = t
   return true;
 }
 
+/**
+ * Record the live Three.js 3D Rig WebGL canvas + cheerful procedural audio directly to MP4/WebM + .srt!
+ */
+async function record3dRigVideo(canvas, episode, { onProgress = () => {} } = {}) {
+  if (!canvas || typeof MediaRecorder === 'undefined') {
+    throw new Error('Browser tidak mendukung perekaman 3D WebGL.');
+  }
+  const candidates = [
+    { mime: 'video/mp4;codecs=avc1.42E01E,mp4a.40.2', ext: 'mp4' },
+    { mime: 'video/mp4', ext: 'mp4' },
+    { mime: 'video/webm;codecs=vp9,opus', ext: 'webm' },
+    { mime: 'video/webm;codecs=vp8,opus', ext: 'webm' },
+    { mime: 'video/webm', ext: 'webm' }
+  ];
+  const picked = candidates.find(c => MediaRecorder.isTypeSupported(c.mime)) || { mime: '', ext: 'webm' };
+
+  const rawLines = (Array.isArray(episode.lines) && episode.lines.length)
+    ? episode.lines
+    : [{ speaker: 'Mochi', text: episode.title || 'Halo teman-teman!' }];
+  let totalSec = 0;
+  const segments = rawLines.map(ln => {
+    const words = String(ln.text || '').split(/\s+/).filter(Boolean).length;
+    const dur = Math.max(2.4, Math.min(4.8, words * 0.4 + 1.0));
+    const seg = { speaker: ln.speaker || 'Mochi', text: ln.text || '', startSec: totalSec, endSec: totalSec + dur };
+    totalSec += dur;
+    return seg;
+  });
+  totalSec = Math.max(4.5, totalSec + 0.3);
+
+  const fmtSrt = s => {
+    const h = String(Math.floor(s / 3600)).padStart(2, '0');
+    const m = String(Math.floor((s % 3600) / 60)).padStart(2, '0');
+    const sec = String(Math.floor(s % 60)).padStart(2, '0');
+    const ms = String(Math.floor((s % 1) * 1000)).padStart(3, '0');
+    return `${h}:${m}:${sec},${ms}`;
+  };
+  const srtText = segments.map((sg, i) => `${i + 1}\n${fmtSrt(sg.startSec)} --> ${fmtSrt(sg.endSec)}\n${sg.speaker}: ${sg.text}\n`).join('\n');
+  const srtUrl = URL.createObjectURL(new Blob([srtText], { type: 'text/plain;charset=utf-8' }));
+
+  const AudioCtx = window.AudioContext || window.webkitAudioContext;
+  const audioCtx = new AudioCtx();
+  if (audioCtx.state === 'suspended') await audioCtx.resume();
+  const dest = audioCtx.createMediaStreamDestination();
+  const notes = [261.63, 293.66, 329.63, 392.00, 440.00, 392.00, 329.63, 293.66];
+  const tStart = audioCtx.currentTime + 0.05;
+  let step = 0;
+  for (let t = 0; t < totalSec; t += 0.42) {
+    const osc = audioCtx.createOscillator();
+    const g = audioCtx.createGain();
+    osc.type = 'triangle';
+    osc.frequency.setValueAtTime(notes[step % notes.length], tStart + t);
+    g.gain.setValueAtTime(0.001, tStart + t);
+    g.gain.exponentialRampToValueAtTime(0.14, tStart + t + 0.04);
+    g.gain.exponentialRampToValueAtTime(0.001, tStart + t + 0.36);
+    osc.connect(g); g.connect(dest);
+    osc.start(tStart + t); osc.stop(tStart + t + 0.38);
+    step++;
+  }
+
+  const stream = new MediaStream([
+    ...canvas.captureStream(30).getVideoTracks(),
+    ...dest.stream.getAudioTracks()
+  ]);
+  const recorder = picked.mime
+    ? new MediaRecorder(stream, { mimeType: picked.mime, videoBitsPerSecond: 2600000 })
+    : new MediaRecorder(stream);
+
+  const chunks = [];
+  recorder.ondataavailable = e => { if (e.data && e.data.size > 0) chunks.push(e.data); };
+
+  return new Promise((resolve, reject) => {
+    recorder.onerror = e => reject(e.error || new Error('Recorder error'));
+    recorder.onstop = () => {
+      try { audioCtx.close(); } catch (_) {}
+      const blob = new Blob(chunks, { type: picked.mime || 'video/webm' });
+      resolve({
+        videoUrl: URL.createObjectURL(blob),
+        srtUrl,
+        ext: picked.ext,
+        probe: { width: canvas.width, height: canvas.height, codec: `3D-${picked.ext.toUpperCase()}`, duration: totalSec, sizeBytes: blob.size }
+      });
+    };
+
+    recorder.start(200);
+    const t0 = performance.now();
+    const timer = setInterval(() => {
+      const pct = Math.min(100, Math.round(((performance.now() - t0) / 1000 / totalSec) * 100));
+      onProgress(pct);
+      if (pct >= 100) {
+        clearInterval(timer);
+        if (recorder.state !== 'inactive') recorder.stop();
+      }
+    }, 150);
+  });
+}
+
 window.Kartun3DStage = {
   mount3dRigStage,
-  stop3dStage
+  stop3dStage,
+  record3dRigVideo
 };

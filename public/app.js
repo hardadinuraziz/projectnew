@@ -500,16 +500,33 @@ async function renderCartoonBrowser(epId, hd = false) {
   renderProgressPct = 1;
   renderAll();
   try {
-    showToast(`Merender video kartun 2.5D langsung di browser (${hd ? '720p HD' : '480p'})...`, 'info');
-    const result = await window.KartunBrowserRenderer.renderCartoonInBrowser(ep, {
-      hd,
-      customAssets,
-      onProgress: pct => {
-        renderProgressPct = pct;
-        const btn = document.getElementById('browserRenderBtn');
-        if (btn) btn.textContent = `Merender ${pct}%...`;
-      }
-    });
+    const liveCanvas = document.getElementById('liveCartoonCanvas');
+    const use3dRecorder = (state.stageRenderMode || '3d_rig') === '3d_rig'
+      && liveCanvas
+      && window.Kartun3DStage
+      && window.Kartun3DStage.record3dRigVideo;
+
+    showToast(use3dRecorder
+      ? 'Merekam video 3D Rig WebGL langsung di browser...'
+      : `Merender video kartun 2.5D langsung di browser (${hd ? '720p HD' : '480p'})...`, 'info');
+
+    const result = use3dRecorder
+      ? await window.Kartun3DStage.record3dRigVideo(liveCanvas, ep, {
+          onProgress: pct => {
+            renderProgressPct = pct;
+            const btn = document.getElementById('browserRenderBtn');
+            if (btn) btn.textContent = `Merender 3D ${pct}%...`;
+          }
+        })
+      : await window.KartunBrowserRenderer.renderCartoonInBrowser(ep, {
+          hd,
+          customAssets,
+          onProgress: pct => {
+            renderProgressPct = pct;
+            const btn = document.getElementById('browserRenderBtn');
+            if (btn) btn.textContent = `Merender ${pct}%...`;
+          }
+        });
     ep.renderedVideoUrl = result.videoUrl;
     ep.renderedSrtUrl = result.srtUrl;
     ep.renderedExt = result.ext;
