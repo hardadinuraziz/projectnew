@@ -61,6 +61,68 @@
   function drawBackground(ctx, bgAssetId, w, h, t) {
     const cloudShift = (t * 28) % (w + 180);
 
+    if (bgAssetId === 'beach') {
+      const grad = ctx.createLinearGradient(0, 0, 0, h * 0.68);
+      grad.addColorStop(0, '#FB923C'); grad.addColorStop(0.55, '#FDE68A'); grad.addColorStop(1, '#38BDF8');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#FEF08A'; ctx.beginPath(); ctx.arc(w * 0.78, h * 0.22, Math.min(w, h) * 0.085, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0284C7'; ctx.fillRect(0, h * 0.54, w, h * 0.16);
+      ctx.fillStyle = '#FCD34D'; ctx.fillRect(0, h * 0.68, w, h * 0.32);
+      return;
+    }
+
+    if (bgAssetId === 'forest') {
+      ctx.fillStyle = '#BAE6FD'; ctx.fillRect(0, 0, w, h);
+      const cols = ['#EF4444', '#F59E0B', '#FACC15', '#22C55E', '#3B82F6', '#A855F7'];
+      cols.forEach((c, i) => {
+        ctx.strokeStyle = c; ctx.lineWidth = 8;
+        ctx.beginPath(); ctx.arc(w * 0.5, h * 0.66, Math.min(w, h) * 0.45 - i * 8, Math.PI, 0); ctx.stroke();
+      });
+      ctx.fillStyle = '#15803D'; ctx.fillRect(0, h * 0.66, w, h * 0.34);
+      for (const tx of [0.12, 0.86]) {
+        ctx.fillStyle = '#78350F'; ctx.fillRect(w * tx - 8, h * 0.54, 16, h * 0.14);
+        ctx.fillStyle = '#16A34A'; ctx.beginPath(); ctx.arc(w * tx, h * 0.48, 34, 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
+
+    if (bgAssetId === 'classroom') {
+      ctx.fillStyle = '#FEF9C3'; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#14532D'; ctx.strokeStyle = '#92400E'; ctx.lineWidth = 7;
+      drawRoundedRect(ctx, w * 0.12, h * 0.12, w * 0.76, h * 0.34, 10); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FDE68A'; ctx.font = 'bold 20px sans-serif'; ctx.textAlign = 'center';
+      ctx.fillText('A B C  •  1 2 3', w * 0.5, h * 0.30);
+      ctx.fillStyle = '#FDBA74'; ctx.fillRect(0, h * 0.66, w, h * 0.34);
+      return;
+    }
+
+    if (bgAssetId === 'night_park') {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#0F172A'); grad.addColorStop(0.65, '#1E1B4B'); grad.addColorStop(1, '#064E3B');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      ctx.fillStyle = '#FEF08A'; ctx.beginPath(); ctx.arc(w * 0.80, h * 0.14, 28, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#0F172A'; ctx.beginPath(); ctx.arc(w * 0.80 + 10, h * 0.14 - 4, 24, 0, Math.PI * 2); ctx.fill();
+      for (let i = 0; i < 14; i++) {
+        ctx.fillStyle = `rgba(254, 240, 138, ${0.45 + 0.5 * Math.sin(t * 3 + i)})`;
+        ctx.beginPath(); ctx.arc((w * (i * 0.073 + 0.05)) % w, h * (0.08 + (i % 5) * 0.08), 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = '#065F46'; ctx.fillRect(0, h * 0.70, w, h * 0.30);
+      return;
+    }
+
+    if (bgAssetId === 'clouds') {
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, '#60A5FA'); grad.addColorStop(1, '#FCE7F3');
+      ctx.fillStyle = grad; ctx.fillRect(0, 0, w, h);
+      for (let i = 0; i < 5; i++) {
+        ctx.fillStyle = 'rgba(255,255,255,0.92)';
+        const cx = ((cloudShift + i * (w * 0.25)) % (w + 160)) - 80;
+        const cy = h * (0.68 + (i % 2) * 0.08);
+        ctx.beginPath(); ctx.ellipse(cx, cy, 70, 32, 0, 0, Math.PI * 2); ctx.fill();
+      }
+      return;
+    }
+
     if (bgAssetId === 'pr_2') {
       // Dapur Hangat Pastel
       ctx.fillStyle = '#FEF3C7';
@@ -200,7 +262,68 @@
     ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 4;
 
-    if (name === 'Kiki') {
+    if (name === 'fox') {
+      for (const s of [-1, 1]) {
+        ctx.fillStyle = '#EA580C';
+        ctx.beginPath(); ctx.moveTo(s * 46, -24); ctx.lineTo(s * 40, -76); ctx.lineTo(s * 8, -42); ctx.closePath(); ctx.fill(); ctx.stroke();
+        ctx.fillStyle = '#FEF3C7';
+        ctx.beginPath(); ctx.moveTo(s * 38, -32); ctx.lineTo(s * 35, -60); ctx.lineTo(s * 16, -42); ctx.closePath(); ctx.fill();
+      }
+      ctx.fillStyle = '#EA580C'; ctx.beginPath(); ctx.ellipse(0, 76, 44, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F97316'; ctx.beginPath(); ctx.arc(0, 0, 54, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FFF7ED'; ctx.beginPath(); ctx.ellipse(0, 18, 36, 22, 0, 0, Math.PI * 2); ctx.fill();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#1F2937'; ctx.beginPath(); ctx.arc(0, 4, 5.5, 0, Math.PI * 2); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 16);
+    } else if (name === 'penguin') {
+      ctx.fillStyle = '#1E293B'; ctx.beginPath(); ctx.ellipse(0, 76, 46, 48, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F8FAFC'; ctx.beginPath(); ctx.ellipse(0, 76, 28, 36, 0, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#1E293B'; ctx.beginPath(); ctx.arc(0, 0, 54, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F8FAFC'; ctx.beginPath(); ctx.ellipse(0, 8, 38, 34, 0, 0, Math.PI * 2); ctx.fill();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#F97316'; ctx.beginPath(); ctx.moveTo(-10, 4); ctx.lineTo(10, 4); ctx.lineTo(0, 15); ctx.closePath(); ctx.fill(); ctx.stroke();
+      drawMouth(ctx, isActive ? viseme : 'REST', 20);
+    } else if (name === 'dino') {
+      for (let i = -1; i <= 1; i++) {
+        ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.arc(i * 18, -54 + Math.abs(i) * 6, 10, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = '#22C55E'; ctx.beginPath(); ctx.ellipse(0, 76, 46, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#4ADE80'; ctx.beginPath(); ctx.arc(0, 0, 55, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      drawEyes(ctx, isBlinking);
+      drawMouth(ctx, isActive ? viseme : 'REST', 15);
+    } else if (name === 'panda') {
+      for (const ex of [-40, 40]) {
+        ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.arc(ex, -42, 18, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+      ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.ellipse(0, 76, 46, 46, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FFFFFF'; ctx.beginPath(); ctx.arc(0, 0, 54, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1F2937';
+      ctx.beginPath(); ctx.ellipse(-18, -6, 14, 11, -0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.ellipse(18, -6, 14, 11, 0.2, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath(); ctx.arc(-17, -7, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(17, -7, 4, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#111827'; ctx.beginPath(); ctx.ellipse(0, 5, 6, 4, 0, 0, Math.PI * 2); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 16);
+    } else if (name === 'chick') {
+      ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.ellipse(0, 76, 42, 42, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FDE047'; ctx.beginPath(); ctx.arc(0, 0, 52, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F59E0B'; ctx.beginPath(); ctx.moveTo(-8, -52); ctx.lineTo(0, -70); ctx.lineTo(8, -52); ctx.closePath(); ctx.fill(); ctx.stroke();
+      drawEyes(ctx, isBlinking);
+      ctx.fillStyle = '#F97316'; ctx.beginPath(); ctx.moveTo(-9, 3); ctx.lineTo(9, 3); ctx.lineTo(0, 14); ctx.closePath(); ctx.fill(); ctx.stroke();
+      drawMouth(ctx, isActive ? viseme : 'REST', 19);
+    } else if (name === 'robot') {
+      ctx.strokeStyle = '#1F2937'; ctx.lineWidth = 4;
+      ctx.beginPath(); ctx.moveTo(0, -52); ctx.lineTo(0, -74); ctx.stroke();
+      ctx.fillStyle = '#F43F5E'; ctx.beginPath(); ctx.arc(0, -78, 8, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#38BDF8'; drawRoundedRect(ctx, -44, 42, 88, 72, 16); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#7DD3FC'; drawRoundedRect(ctx, -52, -50, 104, 92, 18); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#0F172A'; drawRoundedRect(ctx, -38, -28, 76, 42, 10); ctx.fill();
+      ctx.fillStyle = '#34D399';
+      ctx.beginPath(); ctx.arc(-16, -8, 7, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.arc(16, -8, 7, 0, Math.PI * 2); ctx.fill();
+      drawMouth(ctx, isActive ? viseme : 'REST', 24);
+    } else if (name === 'Kiki') {
       // Ears
       for (const [ex, rot] of [[-24, -0.18], [24, 0.18]]) {
         ctx.save(); ctx.translate(ex, -76); ctx.rotate(rot);
@@ -290,26 +413,55 @@
   function drawDefaultProp(ctx, propId, w, h, t) {
     if (!propId) return;
     const px = w * 0.50;
-    const py = h * 0.67 + Math.sin(t * 3.5) * 4;
+    const py = h * 0.67 + Math.sin(t * 3.5) * 5;
     ctx.save();
     ctx.translate(px, py);
-    // Cute Cake & Mango Juice prop graphic (pr_4)
-    ctx.fillStyle = '#F59E0B';
     ctx.strokeStyle = '#1F2937';
     ctx.lineWidth = 3;
-    drawRoundedRect(ctx, -36, -12, 34, 28, 6);
-    ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#FEF3C7';
-    ctx.fillRect(-36, -4, 34, 8);
-    ctx.fillStyle = '#EF4444';
-    ctx.beginPath(); ctx.arc(-19, -16, 5, 0, Math.PI * 2); ctx.fill();
-    // Mango Juice glass
-    ctx.fillStyle = '#FACC15';
-    drawRoundedRect(ctx, 8, -22, 24, 38, 5);
-    ctx.fill(); ctx.stroke();
-    ctx.strokeStyle = '#EC4899';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath(); ctx.moveTo(22, -22); ctx.lineTo(28, -36); ctx.stroke();
+
+    if (propId === 'balloons') {
+      const bs = [[-22, -32, '#EF4444'], [0, -44, '#FACC15'], [22, -30, '#38BDF8']];
+      for (const [bx, by, col] of bs) {
+        ctx.beginPath(); ctx.moveTo(bx, by + 16); ctx.lineTo(0, 18); ctx.stroke();
+        ctx.fillStyle = col; ctx.beginPath(); ctx.ellipse(bx, by, 14, 18, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      }
+    } else if (propId === 'icecream') {
+      ctx.fillStyle = '#D97706'; ctx.beginPath(); ctx.moveTo(-16, -4); ctx.lineTo(16, -4); ctx.lineTo(0, 32); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F472B6'; ctx.beginPath(); ctx.arc(-8, -12, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#34D399'; ctx.beginPath(); ctx.arc(8, -12, 14, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FDE047'; ctx.beginPath(); ctx.arc(0, -24, 13, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    } else if (propId === 'birthday_cake') {
+      ctx.fillStyle = '#F472B6'; drawRoundedRect(ctx, -28, -12, 56, 32, 8); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FFFFFF'; ctx.fillRect(-28, -4, 56, 8);
+      ctx.fillStyle = '#38BDF8'; ctx.fillRect(-4, -28, 8, 16); ctx.strokeRect(-4, -28, 8, 16);
+      ctx.fillStyle = '#FACC15'; ctx.beginPath(); ctx.arc(0, -34, 6, 0, Math.PI * 2); ctx.fill();
+    } else if (propId === 'rocket') {
+      ctx.fillStyle = '#F8FAFC'; ctx.beginPath(); ctx.ellipse(0, -10, 14, 28, 0, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#EF4444'; ctx.beginPath(); ctx.moveTo(-14, -18); ctx.lineTo(0, -42); ctx.lineTo(14, -18); ctx.closePath(); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#38BDF8'; ctx.beginPath(); ctx.arc(0, -10, 7, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#F59E0B'; ctx.beginPath(); ctx.moveTo(-8, 18); ctx.lineTo(0, 34); ctx.lineTo(8, 18); ctx.closePath(); ctx.fill();
+    } else if (propId === 'rainbow_star') {
+      ctx.fillStyle = '#FDE047'; ctx.beginPath(); ctx.arc(0, -10, 22, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#1F2937'; ctx.beginPath(); ctx.arc(-6, -13, 2.5, 0, Math.PI * 2); ctx.arc(6, -13, 2.5, 0, Math.PI * 2); ctx.fill();
+    } else if (propId === 'gift_box') {
+      ctx.fillStyle = '#A855F7'; drawRoundedRect(ctx, -24, -14, 48, 36, 6); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FACC15'; ctx.fillRect(-5, -14, 10, 36); ctx.fillRect(-24, -2, 48, 10);
+    } else {
+      // Default pr_4: Cute Cake & Mango Juice
+      ctx.fillStyle = '#F59E0B';
+      drawRoundedRect(ctx, -36, -12, 34, 28, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#FEF3C7';
+      ctx.fillRect(-36, -4, 34, 8);
+      ctx.fillStyle = '#EF4444';
+      ctx.beginPath(); ctx.arc(-19, -16, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#FACC15';
+      drawRoundedRect(ctx, 8, -22, 24, 38, 5);
+      ctx.fill(); ctx.stroke();
+      ctx.strokeStyle = '#EC4899';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath(); ctx.moveTo(22, -22); ctx.lineTo(28, -36); ctx.stroke();
+    }
     ctx.restore();
   }
 
@@ -493,7 +645,7 @@
         if (customBgImg) {
           drawCoverImage(ctx, customBgImg, width, height);
         } else {
-          drawBackground(ctx, episode.bgAssetId || 'pr_1', width, height, elapsedSec);
+          drawBackground(ctx, customAssets.bgPreset || episode.bgAssetId || 'pr_1', width, height, elapsedSec);
         }
 
         // Top Episode Pill
@@ -505,24 +657,24 @@
         ctx.textAlign = 'left';
         ctx.fillText(`${episode.id} • ${String(episode.title || '').slice(0, 28)}`, 30, 38);
 
-        // Characters (Custom uploaded PNG character OR built-in Mochi + Companion)
+        // Characters (Custom uploaded PNG character OR built-in preset character + Companion)
         const charY = height * (isVertical ? 0.55 : 0.57);
         if (customCharImg) {
           const cw = width * (isVertical ? 0.42 : 0.24);
           const ch = cw * (customCharImg.height / Math.max(1, customCharImg.width));
           ctx.drawImage(customCharImg, width * (isVertical ? 0.14 : 0.22), charY - ch * 0.5 + bobMochi, cw, ch);
         } else {
-          drawCharacter(ctx, 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
+          drawCharacter(ctx, customAssets.charPreset || 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
         }
         drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.96, bobComp, blinkComp, viseme, compActive);
 
-        // Prop (Custom uploaded PNG prop OR built-in cake/juice vector prop)
+        // Prop (Custom uploaded PNG prop OR built-in vector prop preset)
         if (customPropImg) {
           const pw = width * (isVertical ? 0.26 : 0.16);
           const ph = pw * (customPropImg.height / Math.max(1, customPropImg.width));
           ctx.drawImage(customPropImg, width * 0.5 - pw / 2, height * 0.64 + Math.sin(elapsedSec * 3.5) * 4, pw, ph);
-        } else if (episode.propAssetId) {
-          drawDefaultProp(ctx, episode.propAssetId, width, height, elapsedSec);
+        } else if (customAssets.propPreset || episode.propAssetId) {
+          drawDefaultProp(ctx, customAssets.propPreset || episode.propAssetId, width, height, elapsedSec);
         }
 
         // Subtitle Box

@@ -487,8 +487,11 @@ async function renderCartoonBrowser(epId, hd = false) {
   const customProp = state.propsAssets.find(p => p.id === ep.propAssetId);
   const customAssets = {
     bgImage: customBg?.imageDataUrl || null,
+    bgPreset: customBg?.presetKey || ep.bgAssetId || 'pr_1',
     charImage: customChar?.imageDataUrl || null,
+    charPreset: customChar?.presetKey || (customChar?.name || 'Mochi'),
     propImage: customProp?.imageDataUrl || null,
+    propPreset: customProp?.presetKey || ep.propAssetId || '',
     audioUrl: bgm?.audioUrl || null
   };
 
@@ -2280,20 +2283,52 @@ function resizeImageFileToDataUrl(file, maxDim = 720) {
   });
 }
 
+const BUILTIN_ASSET_PRESETS = {
+  Karakter: [
+    { key: 'fox', name: 'Rubi si Rubah Ceria', emoji: '🦊', voiceId: 'id-ID-GadisNeural', desc: 'Rubah oranye ceria + 6 viseme' },
+    { key: 'penguin', name: 'Pipo si Penguin Lucu', emoji: '🐧', voiceId: 'id-ID-ArdiNeural', desc: 'Penguin pastel + 6 viseme' },
+    { key: 'dino', name: 'Dino si Dinosaurus', emoji: '🦖', voiceId: 'id-ID-ArdiNeural', desc: 'Bayi dino hijau ramah + 6 viseme' },
+    { key: 'panda', name: 'Lulu si Panda Pastel', emoji: '🐼', voiceId: 'id-ID-GadisNeural', desc: 'Panda menggemaskan + 6 viseme' },
+    { key: 'chick', name: 'Ciko si Anak Ayam', emoji: '🐥', voiceId: 'en-US-AnaNeural', desc: 'Anak ayam kuning ceria + 6 viseme' },
+    { key: 'robot', name: 'Robo si Robot Ramah', emoji: '🤖', voiceId: 'en-US-GuyNeural', desc: 'Robot biru langit + 6 viseme' }
+  ],
+  Latar: [
+    { key: 'beach', name: 'Pantai Sore Cerah', emoji: '🏖️', zone: 'outdoor', desc: 'Langit senja, ombak laut & pasir' },
+    { key: 'forest', name: 'Hutan Pelangi Ajaib', emoji: '🌈', zone: 'outdoor', desc: 'Pelangi penuh & pepohonan hijau' },
+    { key: 'classroom', name: 'Kelas TK Ceria', emoji: '🏫', zone: 'indoor', desc: 'Papan tulis ABC & ruang belajar' },
+    { key: 'night_park', name: 'Taman Malam Berbintang', emoji: '🌙', zone: 'outdoor', desc: 'Bulan sabit & bintang berkedip' },
+    { key: 'clouds', name: 'Bukit Awan Pelangi', emoji: '☁️', zone: 'outdoor', desc: 'Awan pastel melayang cerah' }
+  ],
+  Properti: [
+    { key: 'balloons', name: 'Balon Warna-Warni', emoji: '🎈', zone: 'universal', desc: '3 balon kartun melayang' },
+    { key: 'icecream', name: 'Es Krim Pelangi', emoji: '🍦', zone: 'universal', desc: 'Es krim cone 3 rasa pastel' },
+    { key: 'birthday_cake', name: 'Kue Ulang Tahun', emoji: '🎂', zone: 'universal', desc: 'Kue ulang tahun + lilin menyala' },
+    { key: 'rocket', name: 'Roket Mainan Lucu', emoji: '🚀', zone: 'universal', desc: 'Roket mainan merah-putih' },
+    { key: 'rainbow_star', name: 'Bintang Ceria', emoji: '⭐', zone: 'universal', desc: 'Bintang tersenyum melayang' },
+    { key: 'gift_box', name: 'Kotak Kado Kejutan', emoji: '🎁', zone: 'universal', desc: 'Kado pita emas pastel' }
+  ],
+  Audio: [
+    { key: 'bgm_adventure', name: 'Marimba Petualangan Ceria', emoji: '🎵', audioType: 'BGM', freq: 392, desc: 'BGM bebas royalti orisinal studio' },
+    { key: 'bgm_lullaby', name: 'Lullaby Awan Lembut', emoji: '🎶', audioType: 'BGM', freq: 262, desc: 'BGM tenang cocok cerita tidur' },
+    { key: 'sfx_boing', name: 'Klakson & Boing Lucu', emoji: '🔊', audioType: 'SFX', freq: 560, desc: 'Efek suara komedi anak' },
+    { key: 'sfx_cheer', name: 'Sorak & Tawa Ceria', emoji: '🎉', audioType: 'Reaction Vocal SFX', freq: 660, desc: 'Reaksi gembira siap pakai' }
+  ]
+};
+
 function openAddAssetModal() {
   const defaultCat = state.assetSubTab === 'karakter' ? 'Karakter'
     : state.assetSubTab === 'audio' ? 'Audio'
     : 'Properti';
   openModalHtml(`
-    <div class="flex-between"><strong style="font-size:15px;">+ Tambah Aset Baru ke Bank Aset</strong><button class="btn btn-xs btn-ghost" onclick="closeModal()">${ICONS.x}</button></div>
+    <div class="flex-between"><strong style="font-size:15px;">+ Tambah Aset (Pilih Langsung Tanpa Upload)</strong><button class="btn btn-xs btn-ghost" onclick="closeModal()">${ICONS.x}</button></div>
     <div class="grid-2">
       <div>
         <label class="label">Kategori Aset</label>
         <select id="newAssetCat" class="select" onchange="updateAddAssetFormFields()">
-          <option value="Karakter" ${defaultCat === 'Karakter' ? 'selected' : ''}>Karakter &amp; Rig (PNG/JPG)</option>
-          <option value="Latar" ${defaultCat === 'Latar' ? 'selected' : ''}>Latar / Background (PNG/JPG)</option>
-          <option value="Properti" ${defaultCat === 'Properti' ? 'selected' : ''}>Properti (PNG Transparan)</option>
-          <option value="Audio" ${defaultCat === 'Audio' ? 'selected' : ''}>Audio BGM / SFX (MP3/WAV)</option>
+          <option value="Karakter" ${defaultCat === 'Karakter' ? 'selected' : ''}>Karakter &amp; Rig</option>
+          <option value="Latar" ${defaultCat === 'Latar' ? 'selected' : ''}>Latar / Background</option>
+          <option value="Properti" ${defaultCat === 'Properti' ? 'selected' : ''}>Properti</option>
+          <option value="Audio" ${defaultCat === 'Audio' ? 'selected' : ''}>Audio BGM / SFX</option>
         </select>
       </div>
       <div>
@@ -2305,125 +2340,72 @@ function openAddAssetModal() {
         </select>
       </div>
     </div>
-    <div>
-      <label class="label">Nama Aset</label>
-      <input id="newAssetName" class="input" placeholder="Misal: Topi Ulang Tahun PNG / Pantai Sore / Musik Ceria" />
-    </div>
-    <div id="newAssetExtraFields"></div>
-    <div>
-      <label class="label" id="newAssetFileLabel">Upload File Gambar (PNG/JPG/WebP — Opsional)</label>
-      <input id="newAssetFile" type="file" class="input" accept="image/png,image/jpeg,image/webp" />
-      <div style="font-size:11px;color:var(--text-muted);margin-top:4px;">Gambar/audio yang diunggah langsung bisa dipakai saat <strong>Render Kartun 2.5D</strong> di browser!</div>
-    </div>
-    <div class="flex-row" style="justify-content:flex-end;">
-      <button class="btn btn-sm" onclick="closeModal()">Batal</button>
-      <button class="btn btn-sm btn-ch" onclick="submitNewAsset()">Simpan ke Bank Aset</button>
-    </div>
-  `);
+    <div id="presetListSlot"></div>
+  `, true);
   updateAddAssetFormFields();
 }
 
 function updateAddAssetFormFields() {
   const cat = document.getElementById('newAssetCat')?.value || 'Properti';
-  const extra = document.getElementById('newAssetExtraFields');
-  const fileInp = document.getElementById('newAssetFile');
-  const fileLbl = document.getElementById('newAssetFileLabel');
-  if (!extra || !fileInp || !fileLbl) return;
+  const slot = document.getElementById('presetListSlot');
+  if (!slot) return;
+  const list = BUILTIN_ASSET_PRESETS[cat] || [];
 
-  if (cat === 'Audio') {
-    fileInp.accept = 'audio/mpeg,audio/wav,audio/ogg,audio/*';
-    fileLbl.textContent = 'Upload File Audio (MP3 / WAV — Opsional)';
-    extra.innerHTML = `
-      <div class="grid-2">
-        <div>
-          <label class="label">Jenis Audio</label>
-          <select id="newAssetAudioType" class="select">
-            <option value="BGM">BGM</option>
-            <option value="SFX">SFX</option>
-            <option value="Reaction Vocal SFX">Reaction Vocal SFX</option>
-          </select>
+  slot.innerHTML = `
+    <div style="font-size:11.5px;color:var(--text-muted);margin-bottom:8px;">Klik <strong>+ Pakai</strong> pada aset di bawah — langsung masuk Bank Aset &amp; otomatis tampil saat <strong>Render Kartun 2.5D</strong> tanpa perlu upload gambar!</div>
+    <div class="grid-2" style="max-height:360px;overflow-y:auto;padding-right:2px;">
+      ${list.map((p, idx) => `
+        <div class="card flex-between" style="padding:10px 12px;background:var(--input-bg);">
+          <div class="flex-row" style="flex:1;min-width:0;">
+            <span style="font-size:24px;">${p.emoji}</span>
+            <div style="min-width:0;">
+              <strong style="font-size:12.5px;display:block;">${esc(p.name)}</strong>
+              <span style="font-size:11px;color:var(--text-muted);">${esc(p.desc)}</span>
+            </div>
+          </div>
+          <button class="btn btn-xs btn-ch" onclick="addPresetAsset('${esc(cat)}', ${idx})">+ Pakai</button>
         </div>
-        <div>
-          <label class="label">Lisensi / Sumber</label>
-          <input id="newAssetLicense" class="input" value="Orisinal Studio / Bebas Royalti" />
-        </div>
-      </div>`;
-  } else if (cat === 'Karakter') {
-    fileInp.accept = 'image/png,image/jpeg,image/webp';
-    fileLbl.textContent = 'Upload Gambar Karakter (PNG Transparan disarankan)';
-    extra.innerHTML = `
-      <div class="grid-2">
-        <div>
-          <label class="label">Emoji Ikon</label>
-          <input id="newAssetEmoji" class="input" value="🦊" maxlength="4" />
-        </div>
-        <div>
-          <label class="label">Voice ID</label>
-          <input id="newAssetVoice" class="input mono" value="id-ID-GadisNeural" />
-        </div>
-      </div>`;
-  } else {
-    fileInp.accept = 'image/png,image/jpeg,image/webp';
-    fileLbl.textContent = cat === 'Properti' ? 'Upload Gambar Properti (PNG Transparan disarankan)' : 'Upload Gambar Latar (JPG/PNG)';
-    extra.innerHTML = `
-      <div>
-        <label class="label">Zona Adegan</label>
-        <select id="newAssetZone" class="select">
-          <option value="universal">universal</option>
-          <option value="outdoor">outdoor</option>
-          <option value="indoor">indoor</option>
-        </select>
-      </div>`;
-  }
+      `).join('')}
+    </div>
+  `;
 }
 
-async function submitNewAsset() {
-  const cat = document.getElementById('newAssetCat')?.value || 'Properti';
+function addPresetAsset(cat, idx) {
+  const list = BUILTIN_ASSET_PRESETS[cat] || [];
+  const p = list[idx];
+  if (!p) return;
   const scope = document.getElementById('newAssetScope')?.value || 'Lintas Channel';
-  const name = (document.getElementById('newAssetName')?.value || '').trim();
-  const file = document.getElementById('newAssetFile')?.files?.[0] || null;
-  if (!name) return showToast('Isi nama aset terlebih dahulu!', 'warn');
+  const id = `${cat.toLowerCase().slice(0, 3)}_${p.key}_${Date.now()}`;
 
-  const id = `${cat.toLowerCase().slice(0, 3)}_${Date.now()}`;
-  try {
-    if (cat === 'Audio') {
-      const audioType = document.getElementById('newAssetAudioType')?.value || 'BGM';
-      const license = (document.getElementById('newAssetLicense')?.value || 'Orisinal Studio').trim();
-      const audioUrl = file ? URL.createObjectURL(file) : null;
-      state.audioAssets.unshift({
-        id, name, type: audioType, scope, license,
-        usageCount: 0, cooldown: 'Siap', blocked_cid: false, freq: 392,
-        audioUrl, isCustom: true
-      });
-      state.assetSubTab = 'audio';
-    } else if (cat === 'Karakter') {
-      const emoji = (document.getElementById('newAssetEmoji')?.value || '🎭').trim();
-      const voiceId = (document.getElementById('newAssetVoice')?.value || 'id-ID-GadisNeural').trim();
-      const imageDataUrl = file ? await resizeImageFileToDataUrl(file, 640) : null;
-      state.characters.unshift({
-        id, name, emoji, version: 'v1', scope, voiceId,
-        exprCount: 1, mouthSet: imageDataUrl ? 'PNG Kustom' : '6 Viseme',
-        usageCount: 0, cooldown: 'Siap', fallbackPng: `${name}_v1.png`,
-        imageDataUrl, isCustom: true
-      });
-      state.assetSubTab = 'karakter';
-    } else {
-      const zone = document.getElementById('newAssetZone')?.value || 'universal';
-      const imageDataUrl = file ? await resizeImageFileToDataUrl(file, 800) : null;
-      state.propsAssets.unshift({
-        id, name, type: cat, scope, zone,
-        usageCount: 0, cooldown: 'Siap', status: 'Siap Pakai',
-        imageDataUrl, isCustom: true
-      });
-      state.assetSubTab = 'latar';
-    }
-    logAudit('Tambah Aset Baru', `${cat}: ${name} (${scope}${file ? ', file terunggah' : ''})`);
-    closeModal();
-    renderAll();
-    showToast(`Aset "${name}" berhasil ditambahkan ke Bank Aset!`);
-  } catch (err) {
-    showToast(`Gagal memproses file aset: ${err.message}`, 'warn');
+  if (cat === 'Karakter') {
+    state.characters.unshift({
+      id, name: p.name, emoji: p.emoji, version: 'v1', scope,
+      voiceId: p.voiceId, exprCount: 6, mouthSet: '6 Viseme (A/E/I/O/U/M)',
+      usageCount: 0, cooldown: 'Siap', fallbackPng: `${p.key}_v1.png`,
+      presetKey: p.key, isCustom: true
+    });
+    state.assetSubTab = 'karakter';
+  } else if (cat === 'Audio') {
+    state.audioAssets.unshift({
+      id, name: p.name, type: p.audioType, scope,
+      license: 'Orisinal Studio / Bebas Royalti',
+      usageCount: 0, cooldown: 'Siap', blocked_cid: false, freq: p.freq || 392,
+      presetKey: p.key, isCustom: true
+    });
+    state.assetSubTab = 'audio';
+  } else {
+    state.propsAssets.unshift({
+      id, name: p.name, type: cat, scope, zone: p.zone || 'universal',
+      usageCount: 0, cooldown: 'Siap', status: 'Siap Pakai',
+      presetKey: p.key, isCustom: true
+    });
+    state.assetSubTab = 'latar';
   }
+
+  logAudit('Tambah Aset dari Katalog', `${cat}: ${p.name} (${scope})`);
+  closeModal();
+  renderAll();
+  showToast(`"${p.name}" ditambahkan ke Bank Aset & siap dirender!`);
 }
 
 // ================= TAB 6: PENGATURAN =================
