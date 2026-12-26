@@ -249,14 +249,60 @@
     }
   }
 
-  function drawCharacter(ctx, name, x, y, scale, bobY, isBlinking, viseme, isActive) {
+  function drawCharacter(ctx, name, x, y, scale, t, isBlinking, viseme, isActive, phaseOffset = 0) {
+    const phase = t * (isActive ? 4.4 : 2.6) + phaseOffset;
+    const hop = isActive ? Math.abs(Math.sin(phase)) * 18 : Math.abs(Math.sin(phase)) * 4;
+    const stretchY = isActive ? 1 + 0.07 * Math.sin(phase * 2 - 0.6) : 1 + 0.02 * Math.sin(phase * 2);
+    const squashX = 1 / Math.sqrt(stretchY);
+    const tilt = isActive ? Math.sin(t * 3.1 + phaseOffset) * 0.09 : Math.sin(t * 1.4 + phaseOffset) * 0.03;
+    const armWave = isActive ? Math.sin(t * 9.5 + phaseOffset) * 0.45 : Math.sin(t * 2.2 + phaseOffset) * 0.1;
+
     ctx.save();
-    ctx.translate(x, y + bobY);
-    ctx.scale(scale, scale);
+    // Soft ground shadow that shrinks as character hops
+    const shadowScale = Math.max(0.65, 1 - hop / 60);
+    ctx.fillStyle = 'rgba(0,0,0,0.18)';
+    ctx.beginPath();
+    ctx.ellipse(x, y + 116 * scale, 48 * scale * shadowScale, 12 * scale * shadowScale, 0, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.translate(x, y - hop);
+    ctx.rotate(tilt);
+    ctx.scale(scale * squashX, scale * stretchY);
 
     if (isActive) {
-      ctx.fillStyle = 'rgba(255,255,255,0.18)';
-      ctx.beginPath(); ctx.arc(0, 10, 82, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = 'rgba(255,255,255,0.20)';
+      ctx.beginPath(); ctx.arc(0, 10, 86, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // Animated waving arms behind/beside body
+    ctx.strokeStyle = '#1F2937';
+    ctx.lineWidth = 4;
+    const armColor = name === 'Kiki' ? '#FFF1F2' : name === 'Bobo' ? '#B45309' : name === 'fox' ? '#F97316' : name === 'penguin' ? '#1E293B' : name === 'dino' ? '#4ADE80' : name === 'panda' ? '#111827' : name === 'robot' ? '#7DD3FC' : '#FDE68A';
+    for (const side of [-1, 1]) {
+      ctx.save();
+      ctx.translate(side * 40, 62);
+      ctx.rotate(side * (0.45 + armWave * (side === 1 ? 1 : 0.5)));
+      ctx.fillStyle = armColor;
+      ctx.beginPath();
+      ctx.ellipse(side * 12, 8, 18, 10, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // Cute wagging tail for cat/fox/dino
+    if (name === 'Mochi' || name === 'fox' || name === 'dino') {
+      ctx.save();
+      ctx.translate(-36, 92);
+      ctx.rotate(Math.sin(t * 7 + phaseOffset) * 0.35);
+      ctx.strokeStyle = name === 'fox' ? '#EA580C' : name === 'dino' ? '#22C55E' : '#F59E0B';
+      ctx.lineWidth = 10;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(-26, -12, -32, -34);
+      ctx.stroke();
+      ctx.restore();
     }
 
     ctx.strokeStyle = '#1F2937';
@@ -526,6 +572,166 @@
     return { mime: '', ext: 'webm' };
   }
 
+  function drawSparkles(ctx, w, h, t) {
+    for (let i = 0; i < 6; i++) {
+      const sx = ((w * (0.14 + i * 0.16)) + Math.sin(t * 1.3 + i) * 18) % w;
+      const sy = h * (0.24 + (i % 3) * 0.14) - ((t * 18 + i * 30) % 45);
+      const alpha = 0.35 + 0.45 * Math.abs(Math.sin(t * 2.5 + i));
+      const r = 4 + 2.5 * Math.sin(t * 4 + i);
+      ctx.fillStyle = `rgba(254, 240, 138, ${alpha.toFixed(2)})`;
+      ctx.beginPath();
+      ctx.arc(sx, sy, Math.max(1.5, r), 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function renderFullCartoonFrame(ctx, {
+    width, height, elapsedSec, segments, episode, customAssets, customBgImg, customCharImg, customPropImg,
+    camMode = 'wide', showSrt = true
+  }) {
+    const isVertical = height > width;
+    const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
+    const charScale = isVertical ? (width / 480) * 1.06 : (height / 480) * 1.0;
+
+    const activeSeg = segments.find(s => elapsedSec >= s.startSec && elapsedSec < s.endSec) || segments[segments.length - 1];
+    const localT = activeSeg ? Math.max(0, elapsedSec - activeSeg.startSec) : 0;
+    let viseme = 'REST';
+    if (activeSeg && activeSeg.visemes) {
+      for (let i = activeSeg.visemes.length - 1; i >= 0; i--) {
+        if (localT >= activeSeg.visemes[i].t) { viseme = activeSeg.visemes[i].v; break; }
+      }
+    }
+
+    const activeSpeaker = activeSeg?.speaker || 'Mochi';
+    const mochiActive = activeSpeaker === 'Mochi' || activeSpeaker === 'Visual';
+    const compActive = activeSpeaker === companionName;
+
+    const frameIdx = Math.floor(elapsedSec * 30);
+    const blinkMochi = (frameIdx % 95) < 4;
+    const blinkComp = ((frameIdx + 40) % 110) < 4;
+
+    // Smooth camera pan/zoom
+    const camZoom = camMode === 'closeup' ? 1.24 : camMode === 'medium' ? 1.11 : 1.02 + Math.sin(elapsedSec * 0.6) * 0.02;
+    const camPanX = Math.sin(elapsedSec * 0.8) * (camMode === 'wide' ? 6 : 12);
+
+    ctx.save();
+    ctx.translate(width / 2 + camPanX, height / 2);
+    ctx.scale(camZoom, camZoom);
+    ctx.translate(-width / 2, -height / 2);
+
+    if (customBgImg) {
+      drawCoverImage(ctx, customBgImg, width, height);
+    } else {
+      drawBackground(ctx, customAssets.bgPreset || episode.bgAssetId || 'pr_1', width, height, elapsedSec);
+    }
+
+    drawSparkles(ctx, width, height, elapsedSec);
+
+    const charY = height * (isVertical ? 0.54 : 0.56);
+    if (customCharImg) {
+      const hop = Math.abs(Math.sin(elapsedSec * 4.2)) * (mochiActive ? 14 : 4);
+      const cw = width * (isVertical ? 0.42 : 0.24);
+      const ch = cw * (customCharImg.height / Math.max(1, customCharImg.width));
+      ctx.drawImage(customCharImg, width * (isVertical ? 0.14 : 0.22), charY - ch * 0.5 - hop, cw, ch);
+    } else {
+      drawCharacter(ctx, customAssets.charPreset || 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, elapsedSec, blinkMochi, viseme, mochiActive, 0);
+    }
+    drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.95, elapsedSec, blinkComp, viseme, compActive, 1.4);
+
+    if (customPropImg) {
+      const pw = width * (isVertical ? 0.26 : 0.16);
+      const ph = pw * (customPropImg.height / Math.max(1, customPropImg.width));
+      ctx.drawImage(customPropImg, width * 0.5 - pw / 2, height * 0.64 + Math.sin(elapsedSec * 3.5) * 6, pw, ph);
+    } else if (customAssets.propPreset || episode.propAssetId) {
+      drawDefaultProp(ctx, customAssets.propPreset || episode.propAssetId, width, height, elapsedSec);
+    }
+
+    ctx.restore();
+
+    // Top Episode Pill
+    ctx.fillStyle = 'rgba(15, 17, 21, 0.72)';
+    drawRoundedRect(ctx, 14, 14, Math.min(width - 28, 320), 32, 16);
+    ctx.fill();
+    ctx.fillStyle = '#FDE68A';
+    ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.fillText(`${episode.id} • ${String(episode.title || '').slice(0, 26)}`, 26, 35);
+
+    // Subtitle Box
+    if (showSrt) {
+      const fontSize = Math.round(isVertical ? width * 0.042 : height * 0.044);
+      ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      const subLines = wrapText(ctx, activeSeg?.text || episode.title, width * 0.82);
+      const subBoxH = 26 + subLines.length * (fontSize + 7);
+      const subBoxY = height - subBoxH - height * 0.045;
+
+      ctx.fillStyle = 'rgba(15, 17, 21, 0.82)';
+      drawRoundedRect(ctx, width * 0.05, subBoxY, width * 0.90, subBoxH, 14);
+      ctx.fill();
+
+      ctx.fillStyle = episode.channelId === 'ch_en' ? '#6366F1' : '#10B981';
+      drawRoundedRect(ctx, width * 0.08, subBoxY - 13, 108, 24, 12);
+      ctx.fill();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(activeSpeaker, width * 0.08 + 54, subBoxY + 3);
+
+      ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.fillStyle = '#FFFFFF';
+      subLines.forEach((line, idx) => {
+        ctx.fillText(line, width * 0.5, subBoxY + 28 + idx * (fontSize + 6));
+      });
+    }
+  }
+
+  let liveRafId = null;
+  function stopLiveStagePreview() {
+    if (liveRafId) {
+      cancelAnimationFrame(liveRafId);
+      liveRafId = null;
+    }
+  }
+
+  async function startLiveStagePreview(canvas, episode, { customAssets = {}, playing = true, speed = 1, camMode = 'wide', showSrt = true } = {}) {
+    stopLiveStagePreview();
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const width = canvas.width;
+    const height = canvas.height;
+
+    const rawLines = (Array.isArray(episode.lines) && episode.lines.length)
+      ? episode.lines
+      : [{ speaker: 'Mochi', text: episode.title || 'Halo teman-teman!' }];
+    const segments = [];
+    let cursor = 0;
+    for (const ln of rawLines) {
+      const words = String(ln.text || '').split(/\s+/).filter(Boolean).length;
+      const dur = Math.max(2.2, Math.min(4.5, words * 0.38 + 1.0));
+      segments.push({ speaker: ln.speaker || 'Mochi', text: ln.text || '', startSec: cursor, endSec: cursor + dur, visemes: buildVisemes(ln.text, dur) });
+      cursor += dur;
+    }
+    const loopDur = Math.max(3.5, cursor);
+
+    const [customBgImg, customCharImg, customPropImg] = await Promise.all([
+      loadImageSafe(customAssets.bgImage),
+      loadImageSafe(customAssets.charImage),
+      loadImageSafe(customAssets.propImage)
+    ]);
+
+    const t0 = performance.now();
+    function tick(now) {
+      if (!document.body.contains(canvas)) { stopLiveStagePreview(); return; }
+      const elapsedSec = playing ? (((now - t0) / 1000) * speed) % loopDur : 0.4;
+      renderFullCartoonFrame(ctx, {
+        width, height, elapsedSec, segments, episode, customAssets,
+        customBgImg, customCharImg, customPropImg, camMode, showSrt
+      });
+      if (playing) liveRafId = requestAnimationFrame(tick);
+    }
+    liveRafId = requestAnimationFrame(tick);
+  }
+
   /**
    * Render cartoon video directly in the browser using Canvas + WebAudio + MediaRecorder.
    */
@@ -611,9 +817,6 @@
       };
     });
 
-    const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
-    const charScale = isVertical ? (width / 480) * 1.08 : (height / 480) * 1.02;
-
     recorder.start(200);
     const t0 = performance.now();
 
@@ -623,85 +826,9 @@
         const pct = Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100));
         onProgress(pct);
 
-        const activeSeg = segments.find(s => elapsedSec >= s.startSec && elapsedSec < s.endSec) || segments[segments.length - 1];
-        const localT = activeSeg ? Math.max(0, elapsedSec - activeSeg.startSec) : 0;
-        let viseme = 'REST';
-        if (activeSeg && activeSeg.visemes) {
-          for (let i = activeSeg.visemes.length - 1; i >= 0; i--) {
-            if (localT >= activeSeg.visemes[i].t) { viseme = activeSeg.visemes[i].v; break; }
-          }
-        }
-
-        const activeSpeaker = activeSeg?.speaker || 'Mochi';
-        const mochiActive = activeSpeaker === 'Mochi' || activeSpeaker === 'Visual';
-        const compActive = activeSpeaker === companionName;
-
-        const bobMochi = Math.sin(elapsedSec * 4.5) * (mochiActive ? 8 : 3);
-        const bobComp = Math.sin(elapsedSec * 4.0 + 1.2) * (compActive ? 8 : 3);
-        const frameIdx = Math.floor(elapsedSec * 30);
-        const blinkMochi = (frameIdx % 95) < 4;
-        const blinkComp = ((frameIdx + 40) % 110) < 4;
-
-        if (customBgImg) {
-          drawCoverImage(ctx, customBgImg, width, height);
-        } else {
-          drawBackground(ctx, customAssets.bgPreset || episode.bgAssetId || 'pr_1', width, height, elapsedSec);
-        }
-
-        // Top Episode Pill
-        ctx.fillStyle = 'rgba(15, 17, 21, 0.72)';
-        drawRoundedRect(ctx, 16, 16, Math.min(width - 32, 330), 34, 17);
-        ctx.fill();
-        ctx.fillStyle = '#FDE68A';
-        ctx.font = 'bold 14px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'left';
-        ctx.fillText(`${episode.id} • ${String(episode.title || '').slice(0, 28)}`, 30, 38);
-
-        // Characters (Custom uploaded PNG character OR built-in preset character + Companion)
-        const charY = height * (isVertical ? 0.55 : 0.57);
-        if (customCharImg) {
-          const cw = width * (isVertical ? 0.42 : 0.24);
-          const ch = cw * (customCharImg.height / Math.max(1, customCharImg.width));
-          ctx.drawImage(customCharImg, width * (isVertical ? 0.14 : 0.22), charY - ch * 0.5 + bobMochi, cw, ch);
-        } else {
-          drawCharacter(ctx, customAssets.charPreset || 'Mochi', width * (isVertical ? 0.34 : 0.36), charY, charScale, bobMochi, blinkMochi, viseme, mochiActive);
-        }
-        drawCharacter(ctx, companionName, width * (isVertical ? 0.68 : 0.64), charY, charScale * 0.96, bobComp, blinkComp, viseme, compActive);
-
-        // Prop (Custom uploaded PNG prop OR built-in vector prop preset)
-        if (customPropImg) {
-          const pw = width * (isVertical ? 0.26 : 0.16);
-          const ph = pw * (customPropImg.height / Math.max(1, customPropImg.width));
-          ctx.drawImage(customPropImg, width * 0.5 - pw / 2, height * 0.64 + Math.sin(elapsedSec * 3.5) * 4, pw, ph);
-        } else if (customAssets.propPreset || episode.propAssetId) {
-          drawDefaultProp(ctx, customAssets.propPreset || episode.propAssetId, width, height, elapsedSec);
-        }
-
-        // Subtitle Box
-        const fontSize = Math.round(isVertical ? width * 0.042 : height * 0.044);
-        ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
-        const subLines = wrapText(ctx, activeSeg?.text || episode.title, width * 0.82);
-        const subBoxH = 26 + subLines.length * (fontSize + 7);
-        const subBoxY = height - subBoxH - height * 0.045;
-
-        ctx.fillStyle = 'rgba(15, 17, 21, 0.82)';
-        drawRoundedRect(ctx, width * 0.05, subBoxY, width * 0.90, subBoxH, 14);
-        ctx.fill();
-
-        // Speaker Badge
-        ctx.fillStyle = episode.channelId === 'ch_en' ? '#6366F1' : '#10B981';
-        drawRoundedRect(ctx, width * 0.08, subBoxY - 13, 108, 24, 12);
-        ctx.fill();
-        ctx.fillStyle = '#FFFFFF';
-        ctx.font = 'bold 13px -apple-system, BlinkMacSystemFont, sans-serif';
-        ctx.textAlign = 'center';
-        ctx.fillText(activeSpeaker, width * 0.08 + 54, subBoxY + 3);
-
-        // Subtitle Text
-        ctx.font = `bold ${fontSize}px -apple-system, BlinkMacSystemFont, sans-serif`;
-        ctx.fillStyle = '#FFFFFF';
-        subLines.forEach((line, idx) => {
-          ctx.fillText(line, width * 0.5, subBoxY + 28 + idx * (fontSize + 6));
+        renderFullCartoonFrame(ctx, {
+          width, height, elapsedSec, segments, episode, customAssets,
+          customBgImg, customCharImg, customPropImg, camMode: 'wide', showSrt: true
         });
 
         if (elapsedSec < totalDurationSec) {
@@ -736,6 +863,8 @@
 
   global.KartunBrowserRenderer = {
     renderCartoonInBrowser,
+    startLiveStagePreview,
+    stopLiveStagePreview,
     speakDialogueBrowser
   };
 })(window);

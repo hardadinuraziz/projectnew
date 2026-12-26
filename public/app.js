@@ -458,7 +458,7 @@ let state = loadState();
 let graceInterval = null;
 let graceRemaining = 0;
 let graceEpisodeId = null;
-let previewPlaying = false;
+let previewPlaying = true;
 let previewSpeed = 1;
 let previewCam = 'wide';
 let showSafeZone = false;
@@ -860,6 +860,9 @@ function renderShell() {
 }
 
 function renderAll() {
+  if (window.KartunBrowserRenderer && window.KartunBrowserRenderer.stopLiveStagePreview) {
+    window.KartunBrowserRenderer.stopLiveStagePreview();
+  }
   if (!canAccessTab(state.activeTab)) {
     state.activeTab = RBAC_ACCESS[state.role][0];
   }
@@ -867,10 +870,37 @@ function renderAll() {
   const mc = document.getElementById('mainContent');
   if (state.activeTab === 'kpi') mc.innerHTML = renderKpiTab();
   else if (state.activeTab === 'buat') mc.innerHTML = renderCreateTab();
-  else if (state.activeTab === 'preview') mc.innerHTML = renderPreviewTab();
+  else if (state.activeTab === 'preview') {
+    mc.innerHTML = renderPreviewTab();
+    mountLiveCartoonStage();
+  }
   else if (state.activeTab === 'kompilasi') mc.innerHTML = renderCompileTab();
   else if (state.activeTab === 'aset') mc.innerHTML = renderAssetsTab();
   else if (state.activeTab === 'pengaturan') mc.innerHTML = renderSettingsTab();
+}
+
+function mountLiveCartoonStage() {
+  const canvas = document.getElementById('liveCartoonCanvas');
+  if (!canvas || !window.KartunBrowserRenderer) return;
+  const ep = state.episodes.find(e => e.id === state.selectedEpisodeId);
+  if (!ep) return;
+  const customBg = state.propsAssets.find(p => p.id === ep.bgAssetId);
+  const customChar = state.characters.find(c => c.id === ep.charAssetId);
+  const customProp = state.propsAssets.find(p => p.id === ep.propAssetId);
+  window.KartunBrowserRenderer.startLiveStagePreview(canvas, ep, {
+    playing: previewPlaying,
+    speed: previewSpeed,
+    camMode: previewCam,
+    showSrt,
+    customAssets: {
+      bgImage: customBg?.imageDataUrl || null,
+      bgPreset: customBg?.presetKey || ep.bgAssetId || 'pr_1',
+      charImage: customChar?.imageDataUrl || null,
+      charPreset: customChar?.presetKey || (customChar?.name || 'Mochi'),
+      propImage: customProp?.imageDataUrl || null,
+      propPreset: customProp?.presetKey || ep.propAssetId || ''
+    }
+  });
 }
 
 function switchTab(tab) {
@@ -1791,18 +1821,8 @@ function renderVideoReviewPane(ep) {
             <button class="btn btn-xs btn-ghost" onclick="delete state.episodes.find(e=>e.id==='${esc(ep.id)}').renderedVideoUrl;renderAll();">Kembali ke Stage 2.5D</button>
           </div>
         ` : `
-          <div class="stage ${ep.ratio === '16:9' ? 'ratio-169' : ''} ${previewPlaying ? 'playing' : ''}" id="videoStage">
-            <div class="stage-cam" style="transform:scale(${scale});">
-              <svg viewBox="0 0 100 100" class="stage-char" width="96" height="96">
-                <circle cx="50" cy="48" r="28" fill="#FDE68A" stroke="#1F2937" stroke-width="2.5"/>
-                <polygon points="28,28 36,12 45,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
-                <polygon points="72,28 64,12 55,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
-                <circle cx="40" cy="44" r="3.5" fill="#1F2937"/>
-                <circle cx="60" cy="44" r="3.5" fill="#1F2937"/>
-                <path d="${mouthShape}" fill="${ep.mode === 'Dialog + Lip-Sync' ? '#DC2626' : 'none'}" stroke="#1F2937" stroke-width="2.2" stroke-linecap="round"/>
-              </svg>
-            </div>
-            ${showSrt && ep.lines[0] ? `<div class="srt-bar">${esc(ep.lines[0].text)}</div>` : ''}
+          <div class="stage ${ep.ratio === '16:9' ? 'ratio-169' : ''}" id="videoStage" style="width:${ep.ratio === '16:9' ? '100%' : '260px'};max-width:${ep.ratio === '16:9' ? '560px' : '260px'};">
+            <canvas id="liveCartoonCanvas" width="${ep.ratio === '16:9' ? 854 : 480}" height="${ep.ratio === '16:9' ? 480 : 854}" style="width:100%;height:100%;display:block;border-radius:10px;"></canvas>
             ${showSafeZone ? `<div class="safe-zone-overlay"><div class="sz-right"></div><div class="sz-bottom"></div></div>` : ''}
           </div>
         `}
