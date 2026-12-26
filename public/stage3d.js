@@ -75,26 +75,30 @@ function buildArticulatedCharacter(charKey) {
   const leftLeg = makeLeg(-1);
   const rightLeg = makeLeg(1);
 
-  // Torso (spine bone)
+  // Torso (chibi rounded Pixar proportions)
   const torso = new THREE.Group();
-  torso.position.set(0, 0.08, 0);
+  torso.position.set(0, 0.04, 0);
   pelvis.add(torso);
 
-  const bodyMesh = new THREE.Mesh(new THREE.CapsuleGeometry(0.32, 0.34, 12, 20), shirtMat);
+  const bodyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.35, 24, 20), shirtMat);
+  bodyMesh.scale.set(0.96, 1.18, 0.88);
   bodyMesh.position.set(0, 0.28, 0);
   bodyMesh.castShadow = true;
   torso.add(bodyMesh);
 
-  const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 16, 16), bellyMat);
-  bellyMesh.scale.set(0.9, 1.05, 0.55);
-  bellyMesh.position.set(0, 0.26, 0.22);
+  const bellyMesh = new THREE.Mesh(new THREE.SphereGeometry(0.24, 18, 16), bellyMat);
+  bellyMesh.scale.set(0.92, 1.0, 0.55);
+  bellyMesh.position.set(0, 0.24, 0.20);
   torso.add(bellyMesh);
 
-  // Cute bell / scarf accent
-  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.24, 0.045, 10, 24), accentMat);
+  // Cute hoodie collar + gold bell pendant
+  const collar = new THREE.Mesh(new THREE.TorusGeometry(0.23, 0.055, 12, 24), accentMat);
   collar.rotation.x = Math.PI / 2;
-  collar.position.set(0, 0.54, 0);
+  collar.position.set(0, 0.56, 0);
   torso.add(collar);
+  const bell = new THREE.Mesh(new THREE.SphereGeometry(0.065, 14, 14), mat(0xFACC15, 0.2, 0.65));
+  bell.position.set(0, 0.50, 0.25);
+  torso.add(bell);
 
   // Multi-bone wagging tail
   const tail1 = new THREE.Group();
@@ -114,27 +118,27 @@ function buildArticulatedCharacter(charKey) {
   tail1.add(tail2);
   torso.add(tail1);
 
-  // Articulated Arms (shoulder -> upperArm -> elbow -> forearm -> hand)
+  // Articulated Arms (snugly tucked Pixar shoulders)
   const makeArm = (side) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.34, 0.44, 0);
+    shoulder.position.set(side * 0.27, 0.44, 0.02);
 
-    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.18, 8, 14), shirtMat);
-    upper.position.set(side * 0.06, -0.12, 0);
-    upper.rotation.z = side * 0.25;
+    const upper = new THREE.Mesh(new THREE.CapsuleGeometry(0.085, 0.16, 8, 14), shirtMat);
+    upper.position.set(side * 0.05, -0.10, 0);
+    upper.rotation.z = side * 0.22;
     upper.castShadow = true;
     shoulder.add(upper);
 
     const elbow = new THREE.Group();
-    elbow.position.set(side * 0.12, -0.24, 0);
+    elbow.position.set(side * 0.10, -0.21, 0);
 
-    const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.075, 0.16, 8, 14), furMat);
-    lower.position.set(side * 0.04, -0.10, 0.03);
+    const lower = new THREE.Mesh(new THREE.CapsuleGeometry(0.072, 0.14, 8, 14), furMat);
+    lower.position.set(side * 0.03, -0.09, 0.03);
     lower.castShadow = true;
     elbow.add(lower);
 
-    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.095, 14, 14), furMat);
-    hand.position.set(side * 0.06, -0.22, 0.05);
+    const hand = new THREE.Mesh(new THREE.SphereGeometry(0.09, 14, 14), furMat);
+    hand.position.set(side * 0.05, -0.19, 0.05);
     hand.castShadow = true;
     elbow.add(hand);
 
@@ -145,13 +149,13 @@ function buildArticulatedCharacter(charKey) {
   const leftArm = makeArm(-1);
   const rightArm = makeArm(1);
 
-  // Neck + Head bone
+  // Neck + Head bone (snug chibi head attachment)
   const neck = new THREE.Group();
-  neck.position.set(0, 0.58, 0);
+  neck.position.set(0, 0.54, 0);
   torso.add(neck);
 
   const head = new THREE.Group();
-  head.position.set(0, 0.38, 0);
+  head.position.set(0, 0.34, 0);
   neck.add(head);
 
   const headGeo = p.type === 'robot'
@@ -409,12 +413,13 @@ async function mount3dRigStage(canvas, episode, { customAssets = {}, playing = t
   rim.position.set(-4, 3, -3);
   scene.add(rim);
 
-  // Ground stage plane receiving soft shadows
+  // Transparent Shadow-Catcher Ground Plane so characters stand directly on the 3D Pixar park grass!
   const ground = new THREE.Mesh(
-    new THREE.CircleGeometry(9, 40),
-    mat(isNight ? 0x312E81 : ((customAssets.bgPreset || episode.bgAssetId) === 'pr_2' ? 0xE7C697 : 0x4ADE80), 0.88, 0)
+    new THREE.PlaneGeometry(18, 18),
+    new THREE.ShadowMaterial({ opacity: 0.34 })
   );
   ground.rotation.x = -Math.PI / 2;
+  ground.position.y = 0.01;
   ground.receiveShadow = true;
   scene.add(ground);
 
@@ -458,10 +463,10 @@ async function mount3dRigStage(canvas, episode, { customAssets = {}, playing = t
     } catch (_) {}
   }
 
-  // Camera
+  // Camera (generous headroom so tall bunny ears & feet frame cleanly)
   const camera = new THREE.PerspectiveCamera(42, canvas.width / canvas.height, 0.1, 40);
-  camera.position.set(0, 1.45, canvas.height > canvas.width ? 4.8 : 3.6);
-  camera.lookAt(0, 1.05, 0);
+  camera.position.set(0, 1.38, canvas.height > canvas.width ? 5.6 : 4.35);
+  camera.lookAt(0, 1.02, 0);
 
   // Dialogue timeline
   const rawLines = (Array.isArray(episode.lines) && episode.lines.length)
@@ -512,15 +517,15 @@ async function mount3dRigStage(canvas, episode, { customAssets = {}, playing = t
     }
 
     // Smooth cinematic camera tracking active speaker
-    const baseZ = canvas.height > canvas.width ? 4.85 : 3.65;
-    const targetZ = camMode === 'closeup' ? baseZ * 0.72 : camMode === 'medium' ? baseZ * 0.86 : baseZ;
-    const targetX = (camMode === 'wide' ? 0 : (mainActive ? -0.45 : 0.45)) + Math.sin(elapsedSec * 0.6) * 0.18;
-    const targetY = 1.42 + Math.sin(elapsedSec * 0.9) * 0.06;
+    const baseZ = canvas.height > canvas.width ? 5.65 : 4.35;
+    const targetZ = camMode === 'closeup' ? baseZ * 0.76 : camMode === 'medium' ? baseZ * 0.88 : baseZ;
+    const targetX = (camMode === 'wide' ? 0 : (mainActive ? -0.42 : 0.42)) + Math.sin(elapsedSec * 0.6) * 0.16;
+    const targetY = 1.38 + Math.sin(elapsedSec * 0.9) * 0.05;
 
     camera.position.x += (targetX - camera.position.x) * 0.05;
     camera.position.y += (targetY - camera.position.y) * 0.05;
     camera.position.z += (targetZ - camera.position.z) * 0.05;
-    camera.lookAt(mainActive ? -0.18 : 0.18, 1.08, 0);
+    camera.lookAt(mainActive ? -0.15 : 0.15, 1.02, 0);
 
     renderer.render(scene, camera);
     if (playing) rafId = requestAnimationFrame(renderLoop);
