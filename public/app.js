@@ -55,6 +55,7 @@ function createSeedState() {
     createBgId: 'pr_1',
     createCharId: 'char_mochi',
     createPropId: 'pr_4',
+    stageRenderMode: '3d_rig',
     createNewPropNote: '',
     manualOpen: false,
     memOpen: false,
@@ -908,6 +909,9 @@ function renderShell() {
 }
 
 function renderAll() {
+  if (window.Kartun3DStage && window.Kartun3DStage.stop3dStage) {
+    window.Kartun3DStage.stop3dStage();
+  }
   if (window.KartunBrowserRenderer && window.KartunBrowserRenderer.stopLiveStagePreview) {
     window.KartunBrowserRenderer.stopLiveStagePreview();
   }
@@ -927,28 +931,51 @@ function renderAll() {
   else if (state.activeTab === 'pengaturan') mc.innerHTML = renderSettingsTab();
 }
 
-function mountLiveCartoonStage() {
+function mountLiveCartoonStage(attempt = 0) {
   const canvas = document.getElementById('liveCartoonCanvas');
-  if (!canvas || !window.KartunBrowserRenderer) return;
+  if (!canvas) return;
   const ep = state.episodes.find(e => e.id === state.selectedEpisodeId);
   if (!ep) return;
   const customBg = state.propsAssets.find(p => p.id === ep.bgAssetId);
   const customChar = state.characters.find(c => c.id === ep.charAssetId);
   const customProp = state.propsAssets.find(p => p.id === ep.propAssetId);
-  window.KartunBrowserRenderer.startLiveStagePreview(canvas, ep, {
-    playing: previewPlaying,
-    speed: previewSpeed,
-    camMode: previewCam,
-    showSrt,
-    customAssets: {
-      bgImage: customBg?.imageDataUrl || null,
-      bgPreset: customBg?.presetKey || ep.bgAssetId || 'pr_1',
-      charImage: customChar?.imageDataUrl || null,
-      charPreset: customChar?.presetKey || (customChar?.name || 'Mochi'),
-      propImage: customProp?.imageDataUrl || null,
-      propPreset: customProp?.presetKey || ep.propAssetId || ''
+  const glbClip = state.clips3d.find(c => c.glbUrl);
+  const customAssets = {
+    bgImage: customBg?.imageDataUrl || null,
+    bgPreset: customBg?.presetKey || ep.bgAssetId || 'pr_1',
+    charImage: customChar?.imageDataUrl || null,
+    charPreset: customChar?.presetKey || (customChar?.name || 'Mochi'),
+    propImage: customProp?.imageDataUrl || null,
+    propPreset: customProp?.presetKey || ep.propAssetId || '',
+    glbUrl: glbClip?.glbUrl || null
+  };
+
+  if ((state.stageRenderMode || '3d_rig') === '3d_rig') {
+    if (window.Kartun3DStage && window.Kartun3DStage.mount3dRigStage) {
+      window.Kartun3DStage.mount3dRigStage(canvas, ep, {
+        playing: previewPlaying,
+        speed: previewSpeed,
+        camMode: previewCam,
+        showSrt,
+        customAssets
+      });
+      return;
     }
-  });
+    if (attempt < 12) {
+      setTimeout(() => mountLiveCartoonStage(attempt + 1), 150);
+      return;
+    }
+  }
+
+  if (window.KartunBrowserRenderer) {
+    window.KartunBrowserRenderer.startLiveStagePreview(canvas, ep, {
+      playing: previewPlaying,
+      speed: previewSpeed,
+      camMode: previewCam,
+      showSrt,
+      customAssets
+    });
+  }
 }
 
 function switchTab(tab) {
@@ -1906,6 +1933,7 @@ function renderVideoReviewPane(ep) {
           <button class="btn btn-sm btn-ch" onclick="previewPlaying=!previewPlaying;renderAll();">${previewPlaying ? ICONS.pause + ' Jeda' : ICONS.play + ' Putar'} ${previewSpeed}×</button>
           <button class="btn btn-xs" onclick="previewSpeed=previewSpeed===1?1.5:1;renderAll();">${previewSpeed === 1 ? '1.5×' : '1×'}</button>
           <button class="btn btn-xs" onclick="previewCam=previewCam==='wide'?'medium':previewCam==='medium'?'closeup':'wide';renderAll();">Kamera: ${previewCam}</button>
+          <button class="btn btn-xs ${(state.stageRenderMode || '3d_rig') === '3d_rig' ? 'btn-ch' : ''}" onclick="state.stageRenderMode=(state.stageRenderMode||'3d_rig')==='3d_rig'?'2d_pixar':'3d_rig';saveState();renderAll();">${(state.stageRenderMode || '3d_rig') === '3d_rig' ? 'Mode: 3D Rig Bertulang' : 'Mode: 2.5D Sprite'}</button>
         </div>
         <div class="flex-row">
           <label style="font-size:11.5px;display:inline-flex;align-items:center;gap:4px;cursor:pointer;"><input type="checkbox" ${showSrt ? 'checked' : ''} onchange="showSrt=this.checked;renderAll();" /> Subtitle .srt</label>
@@ -2290,10 +2318,19 @@ function validate3dFile(input) {
     input.value = '';
     return;
   }
-  state.clips3d.unshift({ id: 'c3d_' + Date.now(), name: f.name, scope: 'Lintas Channel', fps: '30 fps', size: (f.size / 1024 / 1024).toFixed(1) + ' MB', status: 'Siap Pakai' });
-  logAudit('Unggah Klip 3D', f.name);
+  const isGlb = lower.endsWith('.glb');
+  state.clips3d.unshift({
+    id: 'c3d_' + Date.now(),
+    name: f.name,
+    scope: 'Lintas Channel',
+    fps: isGlb ? '3D Rig GLB' : '30 fps',
+    size: (f.size / 1024 / 1024).toFixed(1) + ' MB',
+    status: isGlb ? 'Rig 3D Aktif' : 'Siap Pakai',
+    glbUrl: isGlb ? URL.createObjectURL(f) : null
+  });
+  logAudit(isGlb ? 'Unggah Rig 3D (.glb)' : 'Unggah Klip 3D', f.name);
   renderAll();
-  showToast(`"${f.name}" lolos validator & siap dipakai!`);
+  showToast(isGlb ? `Model 3D Rig "${f.name}" aktif di Stage 3D!` : `"${f.name}" lolos validator & siap dipakai!`);
 }
 function markWishlistReady(id) {
   const w = state.wishlist.find(x => x.id === id);
