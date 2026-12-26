@@ -71,7 +71,10 @@ function createSeedState() {
     dailySpendCapUsd: 5.00,
     todaySpendUsd: 1.86,
     maxAutoReroll: 3,
-    ttsProvider: 'ElevenLabs Multilingual v2 (Cadangan: OpenAI Audio)',
+    ttsProvider: 'Gemini 3.8 Flash TTS (Cadangan: ElevenLabs / OpenAI)',
+    apiBaseUrl: (typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1'))
+      ? window.location.origin
+      : 'http://localhost:4000',
     processedJobIds: [],
     episodeAssetLinks: [
       { jobId: 'job_seed_108', episodeId: 'ID-108', assetId: 'aud_1', assetName: 'Sunny Marimba Loop', ts: '2026-12-26T09:00:00Z' },
@@ -461,6 +464,117 @@ let showSrt = true;
 let openMenuId = null;
 let simSuggestions = [];
 let canonWarningText = '';
+let backendHealth = { online: false, gemini_configured: false, ffmpeg_ready: false };
+let renderingEpId = null;
+let generatedDraftScript = null;
+
+async function checkBackendHealth(silent = true) {
+  const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
+  try {
+    const res = await fetch(`${base}/health`, { signal: AbortSignal.timeout(2500) });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    backendHealth = { online: true, gemini_configured: !!data.gemini_configured, ffmpeg_ready: !!data.ffmpeg_ready };
+    if (!silent) showToast(`Backend Online! FFmpeg Ready • Gemini: ${data.gemini_configured ? 'LIVE' : 'Fallback (isi GEMINI_API_KEY di .env)'}`);
+  } catch (e) {
+    backendHealth = { online: false, gemini_configured: false, ffmpeg_ready: false };
+    if (!silent) showToast('Backend lokal belum aktif (berjalan di Mode Demo). Jalankan: cd backend && npm start', 'info');
+  }
+  renderAll();
+}
+
+async function generateAiScriptLive() {
+  const kw = (document.getElementById('kwInput').value || '').trim();
+  if (!kw) return showToast('Ketik kata kunci dulu!', 'warn');
+  const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
+  const ch = getActiveChannel();
+  try {
+    showToast('Meminta naskah AI dari backend...', 'info');
+    const res = await fetch(`${base}/api/ai/script`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        keyword: kw,
+        channelLang: ch.id === 'ch_en' ? 'en' : 'id',
+        mode: state.createModeVal || 'Dialog + Lip-Sync',
+        storyType: document.getElementById('storyTypeSel')?.value || 'Baru',
+        channel_id: ch.id,
+        actor: state.role
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Gagal generate naskah');
+    generatedDraftScript = data;
+    const titleInp = document.getElementById('selectedTitleInput');
+    if (titleInp) titleInp.value = data.title;
+    logAudit('AI Generate Script', `${data.title} (${data.source}/${data.model})`, 'API');
+    showToast(`Naskah siap (${data.source === 'gemini_live' ? 'Gemini Live' : 'Fallback Lokal'}) — klik Buat Episode!`);
+  } catch (err) {
+    showToast(`Backend tidak terjangkau (${err.message}). Gunakan Sarankan Judul AI.`, 'warn');
+  }
+}
+
+async function generateTtsLive(epId) {
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
+  try {
+    showToast(`Membuat audio TTS & viseme untuk ${epId}...`, 'info');
+    const res = await fetch(`${base}/api/episodes/${encodeURIComponent(epId)}/tts`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ channel_id: ep.channelId, lines: ep.lines, actor: state.role })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'TTS gagal');
+    logAudit('TTS + Viseme Align', `${epId} (${data.segments.length} segmen)`, 'Worker');
+    showToast(`TTS selesai (${data.segments.length} segmen)! Siap render MP4.`);
+  } catch (err) {
+    showToast(`TTS gagal: ${err.message}. Pastikan backend aktif (npm start).`, 'warn');
+  }
+}
+
+async function renderEpisodeLive(epId, quality = 'proxy480p') {
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
+  renderingEpId = epId;
+  renderAll();
+  try {
+    showToast(`Merender ${epId} (${quality}) dengan FFmpeg -14 LUFS...`, 'info');
+    const res = await fetch(`${base}/api/episodes/${encodeURIComponent(epId)}/render`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        channelId: ep.channelId,
+        title: ep.title,
+        ratio: ep.ratio,
+        duration: Math.min(ep.duration || 6, 12),
+        vocalVol: ep.vocalVol,
+        bgmVol: ep.bgmVol,
+        sfxVol: ep.sfxVol,
+        ducking: ep.ducking,
+        bgmAssetId: ep.bgmAssetId || 'aud_1',
+        lines: ep.lines,
+        quality,
+        actor: state.role
+      })
+    });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.message || 'Render gagal');
+    ep.renderedVideoUrl = `${base}${data.videoUrl}?t=${Date.now()}`;
+    ep.renderedSrtUrl = `${base}${data.srtUrl}`;
+    ep.renderedProbe = data.probe;
+    saveState();
+    logAudit('FFmpeg Render MP4 Nyata', `${epId} (${quality}, ${data.probe.width}x${data.probe.height}, ${data.loudness})`, 'Worker');
+    showToast(`Render selesai! MP4 ${data.probe.width}x${data.probe.height} siap diputar & diunduh.`);
+  } catch (err) {
+    showToast(`Render gagal: ${err.message}. Pastikan backend berjalan di ${base}`, 'warn');
+  } finally {
+    renderingEpId = null;
+    renderAll();
+  }
+}
 
 function loadState() {
   try {
@@ -1033,7 +1147,8 @@ function renderCreateTab() {
             <label class="label">Kata Kunci / Ide Cepat</label>
             <div class="flex-row">
               <input id="kwInput" class="input" style="flex:1;" placeholder="Misal: ${ch.id === 'ch_id' ? 'balon jus mangga di taman' : 'dancing pancake morning'}" oninput="checkCanonSimilarity(this.value);document.getElementById('canonWarnSlot').innerHTML=canonWarningText?'<div class=alert-warn>'+esc(canonWarningText)+'</div>':'';" />
-              <button class="btn btn-sm" onclick="suggestTitles()">Sarankan Judul AI</button>
+              <button class="btn btn-sm" onclick="suggestTitles()">Sarankan Judul</button>
+              <button class="btn btn-sm btn-ch" onclick="generateAiScriptLive()">AI Naskah (Gemini)</button>
             </div>
           </div>
           <div>
@@ -1274,12 +1389,16 @@ function submitSingleEpisode() {
     bgAssetId: state.createBgId || 'pr_1',
     versionHistory: ['v1 (initial creation)'],
     bgmVol: mode === 'Tanpa Dialog' ? 60 : 35, sfxVol: 80, vocalVol: mode === 'Tanpa Dialog' ? 0 : 100, ducking: mode !== 'Tanpa Dialog',
-    seoTitle: title, seoDesc: `Episode baru ${ch.name}.`,
+    seoTitle: (generatedDraftScript && generatedDraftScript.seoTitle) || title,
+    seoDesc: (generatedDraftScript && generatedDraftScript.seoDesc) || `Episode baru ${ch.name}.`,
     qa: { audio: 'ok', sync: 'ok', license: 'ok' },
     reasonTag: '', revisionNote: '', isFinal: false, usedInComp: false, retryThumbFail: false, retryPlaylistFail: false,
     views: 0, ctr: 0, avd: 0,
-    lines: [{ speaker: 'Mochi', voice: ch.id === 'ch_id' ? 'id-Mochi-Bright' : 'en-Mochi-Cheerful', text: `Wah seru sekali: ${title}!`, emotion: 'senang', sfx: '' }]
+    lines: (generatedDraftScript && generatedDraftScript.lines && generatedDraftScript.lines.length)
+      ? generatedDraftScript.lines
+      : [{ speaker: 'Mochi', voice: ch.id === 'ch_id' ? 'id-Mochi-Bright' : 'en-Mochi-Cheerful', text: `Wah seru sekali: ${title}!`, emotion: 'senang', sfx: '' }]
   };
+  generatedDraftScript = null;
 
   state.episodes.unshift(ep);
   state.todaySpendUsd = Number((state.todaySpendUsd + ep.costUsd).toFixed(2));
@@ -1454,7 +1573,10 @@ function renderAudioOnlyGate(ep) {
       </div>
 
       <div class="flex-between" style="padding-top:10px;border-top:1px solid var(--border);">
-        <button class="btn btn-sm" onclick="state.settingsSubTab='biaya';switchTab('pengaturan');">+ Kamus Pengucapan</button>
+        <div class="flex-row">
+          <button class="btn btn-sm" onclick="state.settingsSubTab='biaya';switchTab('pengaturan');">+ Kamus Pengucapan</button>
+          <button class="btn btn-sm btn-ch" onclick="generateTtsLive('${esc(ep.id)}')">Generate TTS Nyata (Gemini)</button>
+        </div>
         <button class="btn btn-emerald" onclick="passAudioGate('${esc(ep.id)}')">${ICONS.check} Loloskan ke Render Video</button>
       </div>
     </div>
@@ -1515,21 +1637,43 @@ function renderVideoReviewPane(ep) {
         ${renderEpisodeOverflow(ep)}
       </div>
 
-      <!-- Animated 2.5D Stage -->
-      <div class="stage-wrap" style="border-color:${ch.color};">
-        <div class="stage ${ep.ratio === '16:9' ? 'ratio-169' : ''} ${previewPlaying ? 'playing' : ''}" id="videoStage">
-          <div class="stage-cam" style="transform:scale(${scale});">
-            <svg viewBox="0 0 100 100" class="stage-char" width="96" height="96">
-              <circle cx="50" cy="48" r="28" fill="#FDE68A" stroke="#1F2937" stroke-width="2.5"/>
-              <polygon points="28,28 36,12 45,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
-              <polygon points="72,28 64,12 55,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
-              <circle cx="40" cy="44" r="3.5" fill="#1F2937"/>
-              <circle cx="60" cy="44" r="3.5" fill="#1F2937"/>
-              <path d="${mouthShape}" fill="${ep.mode === 'Dialog + Lip-Sync' ? '#DC2626' : 'none'}" stroke="#1F2937" stroke-width="2.2" stroke-linecap="round"/>
-            </svg>
+      <!-- Real Rendered MP4 Player OR Animated 2.5D Stage -->
+      <div class="stage-wrap" style="border-color:${ch.color};flex-direction:column;gap:10px;">
+        ${ep.renderedVideoUrl ? `
+          <video controls playsinline style="width:100%;max-width:${ep.ratio === '16:9' ? '520px' : '260px'};border-radius:10px;background:#000;" src="${esc(ep.renderedVideoUrl)}"></video>
+          <div class="flex-row" style="justify-content:center;">
+            <span class="badge b-emerald">MP4 Nyata (${ep.renderedProbe ? `${ep.renderedProbe.width}×${ep.renderedProbe.height}` : 'FFmpeg'}) • -14 LUFS</span>
+            <a class="btn btn-xs btn-ch" href="${esc(ep.renderedVideoUrl)}" download="${esc(ep.id)}.mp4" style="text-decoration:none;">Unduh MP4</a>
+            ${ep.renderedSrtUrl ? `<a class="btn btn-xs" href="${esc(ep.renderedSrtUrl)}" download="${esc(ep.id)}.srt" style="text-decoration:none;">Unduh .srt</a>` : ''}
+            <button class="btn btn-xs btn-ghost" onclick="delete state.episodes.find(e=>e.id==='${esc(ep.id)}').renderedVideoUrl;renderAll();">Kembali ke Stage 2.5D</button>
           </div>
-          ${showSrt && ep.lines[0] ? `<div class="srt-bar">${esc(ep.lines[0].text)}</div>` : ''}
-          ${showSafeZone ? `<div class="safe-zone-overlay"><div class="sz-right"></div><div class="sz-bottom"></div></div>` : ''}
+        ` : `
+          <div class="stage ${ep.ratio === '16:9' ? 'ratio-169' : ''} ${previewPlaying ? 'playing' : ''}" id="videoStage">
+            <div class="stage-cam" style="transform:scale(${scale});">
+              <svg viewBox="0 0 100 100" class="stage-char" width="96" height="96">
+                <circle cx="50" cy="48" r="28" fill="#FDE68A" stroke="#1F2937" stroke-width="2.5"/>
+                <polygon points="28,28 36,12 45,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
+                <polygon points="72,28 64,12 55,25" fill="#F59E0B" stroke="#1F2937" stroke-width="2"/>
+                <circle cx="40" cy="44" r="3.5" fill="#1F2937"/>
+                <circle cx="60" cy="44" r="3.5" fill="#1F2937"/>
+                <path d="${mouthShape}" fill="${ep.mode === 'Dialog + Lip-Sync' ? '#DC2626' : 'none'}" stroke="#1F2937" stroke-width="2.2" stroke-linecap="round"/>
+              </svg>
+            </div>
+            ${showSrt && ep.lines[0] ? `<div class="srt-bar">${esc(ep.lines[0].text)}</div>` : ''}
+            ${showSafeZone ? `<div class="safe-zone-overlay"><div class="sz-right"></div><div class="sz-bottom"></div></div>` : ''}
+          </div>
+        `}
+      </div>
+
+      <!-- Real FFmpeg Render Controls -->
+      <div class="flex-between" style="padding:10px 12px;border-radius:10px;background:var(--input-bg);border:1px solid var(--border);">
+        <div class="flex-row">
+          <span class="badge ${backendHealth.online ? 'b-emerald' : 'b-muted'}">${backendHealth.online ? 'Render Worker Online' : 'Mode Demo (Backend Lokal Offline)'}</span>
+          ${backendHealth.online ? `<span class="badge ${backendHealth.gemini_configured ? 'b-gold' : 'b-muted'}">Gemini: ${backendHealth.gemini_configured ? 'LIVE' : 'Fallback'}</span>` : ''}
+        </div>
+        <div class="flex-row">
+          <button class="btn btn-xs btn-ch" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','proxy480p')">${renderingEpId === ep.id ? 'Merender...' : 'Render MP4 480p (FFmpeg)'}</button>
+          <button class="btn btn-xs" ${renderingEpId === ep.id ? 'disabled' : ''} onclick="renderEpisodeLive('${esc(ep.id)}','master1080p')">Render 1080p Master</button>
         </div>
       </div>
 
@@ -2027,6 +2171,17 @@ function renderSettingsTab() {
           </select>
         </div>
         <div style="grid-column:1 / -1;">
+          <label class="label">Koneksi Backend Render Worker &amp; Gemini API</label>
+          <div class="flex-row">
+            <input class="input mono" style="flex:1;" value="${esc(state.apiBaseUrl || 'http://localhost:4000')}" onchange="state.apiBaseUrl=this.value.trim();saveState();" placeholder="http://localhost:4000" />
+            <button class="btn btn-sm btn-ch" onclick="checkBackendHealth(false)">Cek Koneksi</button>
+          </div>
+          <div style="font-size:11.5px;color:var(--text-muted);margin-top:5px;">
+            Status: <strong style="color:${backendHealth.online ? 'var(--emerald)' : 'var(--amber)'};">${backendHealth.online ? 'ONLINE (FFmpeg Siap)' : 'OFFLINE (Mode Demo)'}</strong> •
+            Gemini API: <strong>${backendHealth.gemini_configured ? 'LIVE (Key Terdeteksi)' : 'Belum ada GEMINI_API_KEY di .env'}</strong>
+          </div>
+        </div>
+        <div style="grid-column:1 / -1;">
           <label class="label">Kuota YouTube Data API v3 (Hemat kuota via Retry Granular)</label>
           <div class="mono" style="font-size:12.5px;margin-bottom:4px;">${state.ytQuotaUsed.toLocaleString('id-ID')} / 10.000 unit</div>
           <div class="bar-track"><div class="bar-fill" style="width:${state.ytQuotaUsed / 100}%;background:var(--gold);"></div></div>
@@ -2389,3 +2544,4 @@ document.addEventListener('keydown', e => {
 
 // Boot
 renderAll();
+checkBackendHealth(true);

@@ -22,11 +22,12 @@ Implementasi lengkap **KartunStudio Command Center v6** beserta spesifikasi back
 - `n8n/kartunstudio_pipeline_workflow.json` — Ekspor workflow pipeline n8n.
 - `firebase.json` — Konfigurasi Firebase Hosting.
 
-## Menjalankan Secara Lokal
+## Menjalankan Production Pipeline (Gemini AI + FFmpeg Render MP4 Nyata)
+1. Buat API key gratis di [Google AI Studio](https://aistudio.google.com/apikey).
+2. Salin `.env.example` menjadi `.env` lalu isi `GEMINI_API_KEY=...`.
+3. Jalankan backend + UI lokal:
 ```bash
-# Jalankan Command Center via Firebase Hosting Emulator
-npx -y firebase-tools@latest emulators:start --only hosting
-
-# Atau jalankan Reference Backend API
 cd backend && npm install && npm start
 ```
+4. Buka `http://localhost:4000` (atau buka versi Firebase Hosting https://kartunstudio-projectnew.web.app dan pastikan URL Backend di **Pengaturan → Akses & Keamanan** mengarah ke `http://localhost:4000`).
+5. Di menu **Preview & Riwayat**, klik **Render MP4 480p (FFmpeg)** atau **Render 1080p Master** untuk menghasilkan file `.mp4` + `.srt` nyata yang langsung bisa diputar & diunduh.
