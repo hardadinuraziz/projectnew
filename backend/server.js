@@ -13,8 +13,8 @@ require('dotenv').config({ path: path.resolve(__dirname, '../.env') });
 
 const express = require('express');
 const cors = require('cors');
-const { generateEpisodeScript, generateSegmentTts, hasGeminiKey } = require('./services/geminiService');
-const { renderEpisodeVideo, remuxEpisodeAudio, compileEpisodes } = require('./services/renderWorker');
+const { generateEpisodeScript, generateSegmentTts, generateOmniCartoonVideo, hasGeminiKey } = require('./services/geminiService');
+const { renderEpisodeVideo, remuxEpisodeAudio, compileEpisodes, probeMedia } = require('./services/renderWorker');
 
 const app = express();
 app.use(cors());
@@ -244,6 +244,87 @@ app.post('/api/episodes/:id/render', async (req, res) => {
     });
   } catch (err) {
     res.status(500).json({ error: 'RENDER_FAILED', message: err.message });
+  }
+});
+
+// Opsi 2: Full Generative Cartoon Video via Gemini Omni 1.2 Flash (Text-to-Video, Edit, & Extend)
+app.post('/api/episodes/:id/generate-omni-video', async (req, res) => {
+  try {
+    if (db.vpsDiskPct >= SAFE_PAUSE_DISK_PCT) {
+      return res.status(503).json({ error: 'PAUSED_DISK', message: 'Disk VPS >= 85%, generate video dijeda.' });
+    }
+    const epId = req.params.id;
+    const body = req.body || {};
+    const bgmId = body.bgmAssetId || body.bgm_asset_id || 'aud_1';
+    const bgm = db.assets.get(bgmId);
+    if (bgm && bgm.blocked_cid) {
+      return res.status(422).json({ error: 'BLOCKED_CONTENT_ID', message: `Ditolak worker: audio ${bgm.name} blocked_cid=true.` });
+    }
+
+    const existing = db.episodes.get(epId) || {};
+    const title = body.title || existing.title || epId;
+    const ratio = body.ratio || existing.ratio || '9:16';
+    const resolution = body.resolution || '720p';
+    const durationSec = Number(body.durationSec || 10);
+    const lines = body.lines || existing.lines || [];
+    const actionMode = body.actionMode || 'generate'; // generate | extend | edit
+    const previousInteractionId = (actionMode === 'extend' || actionMode === 'edit')
+      ? (body.previousInteractionId || existing.omniInteractionId || null)
+      : null;
+
+    let prompt = (body.customPrompt || '').trim();
+    if (!prompt) {
+      const dialogueSummary = lines.map(l => `${l.speaker}: "${l.text}" (${l.emotion || 'ceria'})`).join(' ');
+      if (actionMode === 'extend') {
+        prompt = `Extend this cheerful 3D/2.5D kids cartoon video smoothly. Continue the playful action with Mochi the cute yellow cat and friends, upbeat kids cartoon music and playful sound effects.`;
+      } else {
+        prompt = `Vibrant, colorful Pixar-inspired 3D kids cartoon animation (Made for Kids, cute rounded characters). Scene: ${title}. Characters: Mochi (cute cheerful yellow kitten) and friends in a bright pastel park. Action & dialogue: ${dialogueSummary || title}. Expressive cartoon faces, smooth playful motion, cheerful marimba background music and cartoon sound effects.`;
+      }
+    }
+
+    const outFile = `${epId}_omni_${actionMode}_${Date.now()}.mp4`;
+    const outPath = path.join(RENDERS_DIR, outFile);
+
+    const result = await generateOmniCartoonVideo({
+      prompt,
+      ratio,
+      resolution,
+      durationSec,
+      previousInteractionId,
+      outMp4Path: outPath
+    });
+
+    const probe = await probeMedia(outPath);
+    const videoUrl = `/renders/${outFile}`;
+
+    existing.id = epId;
+    existing.channelId = body.channelId || existing.channelId || 'ch_id';
+    existing.videoPath = outPath;
+    existing.videoUrl = videoUrl;
+    existing.omniInteractionId = result.interactionId;
+    existing.state = 'PENDING_REVIEW';
+    db.episodes.set(epId, existing);
+
+    writeAudit(body.actor || 'Operator', 'Worker', existing.channelId, 'GEMINI_OMNI_VIDEO', {
+      episode_id: epId,
+      actionMode,
+      model: result.model,
+      interaction_id: result.interactionId,
+      resolution: `${probe.width}x${probe.height}`,
+      duration: probe.duration
+    });
+
+    res.json({
+      ok: true,
+      episode_id: epId,
+      model: result.model,
+      interactionId: result.interactionId,
+      videoUrl,
+      probe
+    });
+  } catch (err) {
+    const status = err.code === 'MISSING_GEMINI_API_KEY' ? 400 : 500;
+    res.status(status).json({ error: err.code || 'OMNI_VIDEO_FAILED', message: err.message });
   }
 });
 

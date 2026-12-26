@@ -5,6 +5,7 @@ const path = require('node:path');
 
 const TEXT_MODEL = process.env.GEMINI_TEXT_MODEL || 'gemini-helium';
 const TTS_MODEL = process.env.GEMINI_TTS_MODEL || 'gemini-3.8-flash-tts';
+const VIDEO_MODEL = process.env.GEMINI_VIDEO_MODEL || 'gemini-omni-1.2-flash';
 
 let cachedClient = null;
 async function getGeminiClient() {
@@ -12,7 +13,10 @@ async function getGeminiClient() {
   if (!apiKey) return null;
   if (!cachedClient) {
     const { GoogleGenAI } = await import('@google/genai');
-    cachedClient = new GoogleGenAI({ apiKey });
+    cachedClient = new GoogleGenAI({
+      apiKey,
+      httpOptions: { timeout: 600_000 }
+    });
   }
   return cachedClient;
 }
@@ -181,8 +185,97 @@ function estimateVisemesFromText(text) {
   return result;
 }
 
+function findVideoInSteps(steps) {
+  if (!Array.isArray(steps)) return null;
+  for (let i = steps.length - 1; i >= 0; i--) {
+    const step = steps[i];
+    if (step.type === 'model_output' && Array.isArray(step.content)) {
+      for (const item of step.content) {
+        if (item.type === 'video' && (item.data || item.uri)) return item;
+      }
+    }
+  }
+  return null;
+}
+
+/**
+ * Generate, edit, or extend a real animated cartoon MP4 using Gemini Omni 1.2 Flash (gemini-omni-1.2-flash).
+ */
+async function generateOmniCartoonVideo({
+  prompt,
+  ratio = '9:16',
+  resolution = '720p',
+  durationSec = 10,
+  previousInteractionId = null,
+  outMp4Path
+}) {
+  const ai = await getGeminiClient();
+  if (!ai) {
+    const err = new Error('GEMINI_API_KEY belum diisi di file .env. Ambil API key di https://aistudio.google.com/apikey (billing aktif diperlukan untuk gemini-omni-1.2-flash).');
+    err.code = 'MISSING_GEMINI_API_KEY';
+    throw err;
+  }
+
+  const clampedDur = previousInteractionId
+    ? Math.max(3, Math.min(10, Math.round(Number(durationSec) || 8)))
+    : Math.max(3, Math.min(15, Math.round(Number(durationSec) || 10)));
+
+  const allowedRes = ['360p', '720p', '1080p', '4k'];
+  const safeRes = allowedRes.includes(resolution) ? resolution : '720p';
+
+  const payload = {
+    model: VIDEO_MODEL,
+    input: prompt,
+    response_modalities: ['video'],
+    response_format: {
+      type: 'video',
+      aspect_ratio: ratio === '16:9' ? '16:9' : '9:16',
+      resolution: safeRes,
+      duration: `${clampedDur}s`
+    }
+  };
+
+  if (previousInteractionId) {
+    payload.previous_interaction_id = previousInteractionId;
+  }
+
+  const interaction = await ai.interactions.create(payload);
+  const videoObj = interaction.output_video || findVideoInSteps(interaction.steps);
+
+  if (!videoObj || (!videoObj.data && !videoObj.uri)) {
+    throw new Error('Gemini Omni 1.2 Flash tidak mengembalikan output video (cek kuota/region atau prompt).');
+  }
+
+  fs.mkdirSync(path.dirname(outMp4Path), { recursive: true });
+
+  if (videoObj.data) {
+    fs.writeFileSync(outMp4Path, Buffer.from(videoObj.data, 'base64'));
+  } else if (videoObj.uri) {
+    const apiKey = process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY;
+    const resp = await fetch(videoObj.uri, {
+      headers: { 'x-goog-api-key': apiKey }
+    });
+    if (!resp.ok) {
+      throw new Error(`Gagal mengunduh video dari Gemini URI (HTTP ${resp.status})`);
+    }
+    const buf = Buffer.from(await resp.arrayBuffer());
+    fs.writeFileSync(outMp4Path, buf);
+  }
+
+  return {
+    source: 'gemini_omni_live',
+    model: VIDEO_MODEL,
+    interactionId: interaction.id,
+    mp4Path: outMp4Path,
+    durationSec: clampedDur,
+    resolution: safeRes,
+    aspectRatio: payload.response_format.aspect_ratio
+  };
+}
+
 module.exports = {
   generateEpisodeScript,
   generateSegmentTts,
+  generateOmniCartoonVideo,
   hasGeminiKey: () => Boolean(process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY)
 };
