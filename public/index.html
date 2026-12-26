@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KartunStudio — Command Center v6</title>
+  <meta name="description" content="KartunStudio Command Center v6 — Pipeline produksi kartun otomatis dengan Audio-Only Gate, Grace Period 3 Menit, isolasi multi-channel, dan Bank Aset 2-Tier." />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+
+  <!-- GLOBAL SAFE-PAUSE 85% BANNER -->
+  <div id="bannerSafePause" class="global-banner banner-safe hidden">
+    <span><strong>SAFE-PAUSE AKTIF (PAUSED_DISK):</strong> Disk kerja VPS mencapai <span id="bpDiskPct" class="mono">86%</span> (batas 85%). Antrean render baru dijeda agar server aman. Arsip R2 permanen tidak tersentuh.</span>
+    <button class="btn btn-sm" style="background:#1A1405;color:#fff;border:none;" onclick="openCleanCacheModal()">Bersihkan Cache Proxy</button>
+  </div>
+
+  <!-- GLOBAL KILL SWITCH / PAUSE BANNER -->
+  <div id="bannerKillSwitch" class="global-banner banner-kill hidden">
+    <span><strong>ANTREAN DIJEDA:</strong> Sistem dalam mode jeda aman — tidak ada render atau upload baru yang dimulai.</span>
+    <button class="btn btn-sm" style="background:#fff;color:#DC2626;border:none;" onclick="toggleQueuePause(false)">Lanjutkan Antrean</button>
+  </div>
+
+  <!-- GLOBAL 3-MINUTE GRACE PERIOD BANNER -->
+  <div id="bannerGrace" class="global-banner banner-grace hidden">
+    <span id="bannerGraceText"><strong>APPROVED_GRACE!</strong> Jeda batal server-side aktif (<span id="graceCountdown" class="mono tabular">03:00</span> • <span id="graceUntilUtc" class="mono"></span>) — video belum dikirim ke YouTube.</span>
+    <button class="btn btn-sm" style="background:#fff;color:#065F46;border:none;" onclick="cancelGracePeriod()">Batalkan Upload (POST /cancel-grace)</button>
+  </div>
+
+  <div class="app-shell">
+    <!-- SIDEBAR (Desktop) -->
+    <aside class="sidebar">
+      <div class="sb-brand">
+        <div class="sb-logo" id="sbLogo">KS</div>
+        <div>
+          <div class="sb-brand-title">KartunStudio</div>
+          <div class="sb-brand-sub">Command Center v6 • Final</div>
+        </div>
+      </div>
+
+      <nav class="sb-nav" id="sidebarNav"></nav>
+
+      <div class="sb-foot">
+        <div class="sb-foot-row"><span>Penyimpanan R2</span><span style="color:#10B981;font-weight:700;">2-Tier Aktif</span></div>
+        <div class="sb-foot-row"><span>Peran Aktif</span><span id="sbRoleBadge" class="mono" style="color:var(--gold);font-weight:700;">Owner</span></div>
+        <div class="sb-foot-row"><span>Lingkungan</span><span id="sbEnvBadge" class="mono" style="color:#38BDF8;font-weight:700;">staging</span></div>
+      </div>
+    </aside>
+
+    <!-- MAIN -->
+    <div class="main-wrap">
+      <!-- TOP HEADER -->
+      <header class="topbar">
+        <div class="topbar-left">
+          <div class="channel-strip" title="Channel Tujuan Aktif (Isolasi channel_id)">
+            <span class="ch-dot"></span>
+            <select id="channelSelect" class="ch-select" onchange="switchChannel(this.value)"></select>
+          </div>
+          <button id="addChannelBtn" class="btn btn-sm btn-ch" onclick="openWizardModal()">+ Channel</button>
+        </div>
+
+        <div class="topbar-right">
+          <button class="search-pill" onclick="openCmdPalette()" title="Cari cepat (Ctrl+K)">
+            <span class="flex-row" style="gap:6px;">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+              <span class="sp-text">Cari cepat...</span>
+            </span>
+            <span class="kbd">Ctrl+K</span>
+          </button>
+
+          <button id="diskPill" class="disk-pill tabular" onclick="openCleanCacheModal()" title="Ruang Kerja Disk VPS (Safe-Pause 85%)">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.7 4 3 9 3s9-1.3 9-3V5"/><path d="M3 12c0 1.7 4 3 9 3s9-1.3 9-3"/></svg>
+            <span id="diskPillText">VPS 42%</span>
+          </button>
+
+          <button class="btn btn-sm" onclick="toggleTheme()" id="themeBtn" title="Ganti Tema Gelap / Terang">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>
+          </button>
+
+          <button id="devSwitchBtn" class="dev-switch" onclick="toggleDevMode()" title="Tampilkan / Sembunyikan Kontrol Developer (Owner)">
+            <span>Mode Dev</span>
+            <span class="switch-track"><span class="switch-thumb"></span></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- MAIN DYNAMIC CONTENT -->
+      <main class="content" id="mainContent"></main>
+    </div>
+  </div>
+
+  <!-- MOBILE BOTTOM NAV -->
+  <nav class="mobile-nav" id="mobileNav"></nav>
+
+  <!-- MODAL ROOT -->
+  <div id="modalRoot"></div>
+
+  <!-- TOAST CONTAINER -->
+  <div class="toast-container" id="toastContainer"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

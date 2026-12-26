@@ -1,0 +1,57 @@
+{
+  "name": "KartunStudio — Audio-First Pipeline & 3-Min Grace Period",
+  "nodes": [
+    {
+      "id": "1",
+      "name": "Webhook: Create Episode / Batch",
+      "type": "n8n-nodes-base.webhook",
+      "parameters": { "path": "kartunstudio/create-episode", "httpMethod": "POST" }
+    },
+    {
+      "id": "2",
+      "name": "Check VPS Disk (<85%) & blocked_cid",
+      "type": "n8n-nodes-base.code",
+      "parameters": { "jsCode": "// Guard Safe-Pause 85% & blocked_cid=true before enqueue\nreturn items;" }
+    },
+    {
+      "id": "3",
+      "name": "TTS Audio + Viseme JSON Alignment",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": { "method": "POST", "url": "={{$env.API_BASE}}/api/workers/tts-align" }
+    },
+    {
+      "id": "4",
+      "name": "Audio-Only Gate (Wait Approval)",
+      "type": "n8n-nodes-base.wait",
+      "parameters": { "resume": "webhook" }
+    },
+    {
+      "id": "5",
+      "name": "Render Proxy 480p (Concurrency=1)",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": { "method": "POST", "url": "={{$env.API_BASE}}/api/workers/render-proxy" }
+    },
+    {
+      "id": "6",
+      "name": "Grace Period 3 Menit (UTC Check)",
+      "type": "n8n-nodes-base.wait",
+      "parameters": { "amount": 3, "unit": "minutes" }
+    },
+    {
+      "id": "7",
+      "name": "Render Master (-14 LUFS) & Upload Unlisted",
+      "type": "n8n-nodes-base.httpRequest",
+      "parameters": { "method": "POST", "url": "={{$env.API_BASE}}/api/workers/upload-youtube" }
+    }
+  ],
+  "connections": {
+    "Webhook: Create Episode / Batch": { "main": [[{ "node": "Check VPS Disk (<85%) & blocked_cid", "type": "main", "index": 0 }]] },
+    "Check VPS Disk (<85%) & blocked_cid": { "main": [[{ "node": "TTS Audio + Viseme JSON Alignment", "type": "main", "index": 0 }]] },
+    "TTS Audio + Viseme JSON Alignment": { "main": [[{ "node": "Audio-Only Gate (Wait Approval)", "type": "main", "index": 0 }]] },
+    "Audio-Only Gate (Wait Approval)": { "main": [[{ "node": "Render Proxy 480p (Concurrency=1)", "type": "main", "index": 0 }]] },
+    "Render Proxy 480p (Concurrency=1)": { "main": [[{ "node": "Grace Period 3 Menit (UTC Check)", "type": "main", "index": 0 }]] },
+    "Grace Period 3 Menit (UTC Check)": { "main": [[{ "node": "Render Master (-14 LUFS) & Upload Unlisted", "type": "main", "index": 0 }]] }
+  },
+  "active": false,
+  "settings": { "timezone": "Asia/Jakarta" }
+}

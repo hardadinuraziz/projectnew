@@ -1,0 +1,12 @@
+{
+  "name": "kartunstudio-backend",
+  "version": "1.0.0",
+  "description": "KartunStudio Backend API & Delta Contracts (Grace Period, Asset Scope, Content ID Guard, Granular Retry, Write-Back, Audit)",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "express": "^4.21.0"
+  }
+}

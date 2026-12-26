@@ -1,0 +1,67 @@
+version: "3.9"
+
+services:
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+  n8n:
+    image: n8nio/n8n:latest
+    restart: unless-stopped
+    ports:
+      - "5678:5678"
+    environment:
+      - N8N_BASIC_AUTH_ACTIVE=true
+      - N8N_BASIC_AUTH_USER=${N8N_USER}
+      - N8N_BASIC_AUTH_PASSWORD=${N8N_PASSWORD}
+      - GENERIC_TIMEZONE=Asia/Jakarta
+    volumes:
+      - n8n_data:/home/node/.n8n
+
+  api:
+    image: node:22-alpine
+    working_dir: /app
+    command: sh -c "npm install && npm start"
+    restart: unless-stopped
+    ports:
+      - "4000:4000"
+    env_file:
+      - .env
+    volumes:
+      - ./backend:/app
+    depends_on:
+      - redis
+
+  # Worker I/O Ringan (LLM, TTS, R2, YouTube Upload)
+  worker-io:
+    image: node:22-alpine
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - WORKER_TYPE=io
+      - WORKER_CONCURRENCY=4
+    command: sh -c "echo 'KartunStudio Light I/O Worker Ready (concurrency=4)' && tail -f /dev/null"
+    depends_on:
+      - redis
+
+  # Worker Render Berat (Remotion + FFmpeg, concurrency = 1 agar VPS stabil)
+  worker-render:
+    image: node:22-bookworm-slim
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - WORKER_TYPE=render
+      - WORKER_CONCURRENCY=1
+      - AUDIO_TARGET_LUFS=-14
+      - AUDIO_TARGET_TP=-1.0
+      - SAFE_PAUSE_DISK_PCT=85
+    command: sh -c "echo 'KartunStudio Render Worker Ready (concurrency=1, -14 LUFS / -1.0 dBTP)' && tail -f /dev/null"
+    depends_on:
+      - redis
+
+volumes:
+  n8n_data:
