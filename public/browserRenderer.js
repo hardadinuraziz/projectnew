@@ -772,6 +772,14 @@
     bgRuangTamu: 'assets/ind_bg_ruangtamu.jpg'
   };
 
+  const MOCHI_SAGARA_ASSETS = {
+    mochi: 'assets/sagara_mochi.png',
+    kiki: 'assets/sagara_kiki.png',
+    bobo: 'assets/sagara_bobo.png',
+    bgTaman: 'assets/sagara_bg_taman.jpg',
+    bgDapur: 'assets/sagara_bg_dapur.jpg'
+  };
+
   function drawViralIndonesianSubtitles(ctx, text, w, h) {
     const isVertical = h > w;
     const fontSize = Math.round(isVertical ? w * 0.056 : h * 0.062);
@@ -910,10 +918,10 @@
     ctx.fillRect(0, 0, width, height);
 
     // Subtle studio watermark top-left
-    ctx.fillStyle = 'rgba(255,255,255,0.82)';
+    ctx.fillStyle = 'rgba(255,255,255,0.86)';
     ctx.font = 'bold 11px -apple-system, BlinkMacSystemFont, sans-serif';
     ctx.textAlign = 'left';
-    ctx.fillText(`KARTUNSTUDIO • DRAMA 2D`, 16, 26);
+    ctx.fillText(dramaImgs.watermark || 'KARTUNSTUDIO • MOCHI 2D', 16, 26);
 
     // Viral Indonesian outlined subtitle with yellow keyword highlight
     if (showSrt && activeSeg) {
@@ -921,15 +929,32 @@
     }
   }
 
-  async function loadDramaAssets(customAssets = {}) {
-    const [ibu, bapak, peci, bgTeras, bgRuangTamu] = await Promise.all([
-      loadImageSafe(DRAMA_ID_ASSETS.ibu),
-      loadImageSafe(customAssets.charPreset === 'peci' ? DRAMA_ID_ASSETS.peci : DRAMA_ID_ASSETS.bapak),
-      loadImageSafe(DRAMA_ID_ASSETS.peci),
-      loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgTeras),
-      loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgRuangTamu)
+  async function loadDramaAssets(customAssets = {}, episode = {}, styleMode = 'mochi_sagara') {
+    if (styleMode === 'drama_2d') {
+      const [ibu, bapak, bgTeras, bgRuangTamu] = await Promise.all([
+        loadImageSafe(DRAMA_ID_ASSETS.ibu),
+        loadImageSafe(customAssets.charPreset === 'peci' ? DRAMA_ID_ASSETS.peci : DRAMA_ID_ASSETS.bapak),
+        loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgTeras),
+        loadImageSafe(customAssets.bgImage || DRAMA_ID_ASSETS.bgRuangTamu)
+      ]);
+      return { ibu, bapak, bgTeras, bgRuangTamu, watermark: 'KARTUNSTUDIO • DRAMA 2D' };
+    }
+    // Default: Konsep Awal (Mochi & Kiki/Bobo + Taman/Dapur) dalam Style 2D Cutout ala Sagara
+    const compUrl = episode.channelId === 'ch_en' ? MOCHI_SAGARA_ASSETS.bobo : MOCHI_SAGARA_ASSETS.kiki;
+    const isKitchen = (customAssets.bgPreset || episode.bgAssetId) === 'pr_2';
+    const [leftChar, rightChar, bgPrimary, bgSecondary] = await Promise.all([
+      loadImageSafe(customAssets.charImage || MOCHI_SAGARA_ASSETS.mochi),
+      loadImageSafe(compUrl),
+      loadImageSafe(customAssets.bgImage || (isKitchen ? MOCHI_SAGARA_ASSETS.bgDapur : MOCHI_SAGARA_ASSETS.bgTaman)),
+      loadImageSafe(customAssets.bgImage || (isKitchen ? MOCHI_SAGARA_ASSETS.bgTaman : MOCHI_SAGARA_ASSETS.bgDapur))
     ]);
-    return { ibu, bapak, peci, bgTeras, bgRuangTamu };
+    return {
+      bapak: leftChar,
+      ibu: rightChar,
+      bgTeras: bgPrimary,
+      bgRuangTamu: bgSecondary,
+      watermark: 'KARTUNSTUDIO • MOCHI 2D'
+    };
   }
 
   let liveRafId = null;
@@ -960,8 +985,8 @@
     }
     const loopDur = Math.max(3.5, cursor);
 
-    if (styleMode === 'drama_2d') {
-      const dramaImgs = await loadDramaAssets(customAssets);
+    if (styleMode === 'mochi_sagara' || styleMode === 'drama_2d') {
+      const dramaImgs = await loadDramaAssets(customAssets, episode, styleMode);
       const t0 = performance.now();
       function tickDrama(now) {
         if (!document.body.contains(canvas)) { stopLiveStagePreview(); return; }
@@ -1002,13 +1027,15 @@
   /**
    * Render cartoon video directly in the browser using Canvas + WebAudio + MediaRecorder.
    */
-  async function renderCartoonInBrowser(episode, { hd = false, customAssets = {}, styleMode = 'drama_2d', onProgress = () => {} } = {}) {
+  async function renderCartoonInBrowser(episode, { hd = false, customAssets = {}, styleMode = 'mochi_sagara', onProgress = () => {} } = {}) {
     const picked = pickRecorderMime();
     if (!picked) {
       throw new Error('Browser ini tidak mendukung MediaRecorder untuk ekspor video.');
     }
 
-    const dramaImgs = styleMode === 'drama_2d' ? await loadDramaAssets(customAssets) : null;
+    const dramaImgs = (styleMode === 'mochi_sagara' || styleMode === 'drama_2d')
+      ? await loadDramaAssets(customAssets, episode, styleMode)
+      : null;
 
     const companionName = episode.channelId === 'ch_en' ? 'Bobo' : 'Kiki';
     const bgSrc = customAssets.bgImage || BUILTIN_3D_BGS[customAssets.bgPreset || episode.bgAssetId || 'pr_1'] || null;
@@ -1102,7 +1129,7 @@
         const pct = Math.min(100, Math.round((elapsedSec / totalDurationSec) * 100));
         onProgress(pct);
 
-        if (styleMode === 'drama_2d' && dramaImgs) {
+        if ((styleMode === 'mochi_sagara' || styleMode === 'drama_2d') && dramaImgs) {
           renderDrama2dFrame(ctx, { width, height, elapsedSec, segments, episode, dramaImgs, camMode: 'wide', showSrt: true });
         } else {
           renderFullCartoonFrame(ctx, {

@@ -55,7 +55,7 @@ function createSeedState() {
     createBgId: 'pr_1',
     createCharId: 'char_mochi',
     createPropId: 'pr_4',
-    stageRenderMode: 'drama_2d',
+    stageRenderMode: 'mochi_sagara',
     createNewPropNote: '',
     manualOpen: false,
     memOpen: false,
@@ -395,9 +395,9 @@ function createSeedState() {
       { id: 'm5', channelId: 'ch_en', ep: 'EN-207', status: 'DRAFT_MEMORY', text: 'Rainy day blanket fort built in the living room.' }
     ],
     characters: [
-      { id: 'char_mochi', name: 'Mochi', emoji: '🐱', imageDataUrl: 'assets/char_mochi.png', version: 'v2', scope: 'Lintas Channel', voiceId: 'id-Mochi-Bright / en-Mochi-Cheerful', exprCount: 8, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 16, cooldown: 'Siap', fallbackPng: 'Mochi_Netral_v1.png' },
-      { id: 'char_kiki', name: 'Kiki', emoji: '🐰', imageDataUrl: 'assets/char_kiki.png', version: 'v1', scope: 'Eksklusif ID', voiceId: 'id-Kiki-Playful', exprCount: 6, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 9, cooldown: 'Siap', fallbackPng: 'Kiki_Netral_v1.png' },
-      { id: 'char_bobo', name: 'Bobo', emoji: '🐻', imageDataUrl: 'assets/char_bobo.png', version: 'v1', scope: 'Eksklusif EN', voiceId: 'en-Bobo-Warm', exprCount: 6, mouthSet: '3D Pixar Sprite + Lip-Sync', usageCount: 7, cooldown: 'Siap', fallbackPng: 'Bobo_Netral_v1.png' }
+      { id: 'char_mochi', name: 'Mochi', emoji: '🐱', imageDataUrl: 'assets/sagara_mochi.png', version: 'v2', scope: 'Lintas Channel', voiceId: 'id-Mochi-Bright / en-Mochi-Cheerful', exprCount: 8, mouthSet: '2D Cutout + 6 Viseme', usageCount: 16, cooldown: 'Siap', fallbackPng: 'Mochi_Netral_v1.png' },
+      { id: 'char_kiki', name: 'Kiki', emoji: '🐰', imageDataUrl: 'assets/sagara_kiki.png', version: 'v1', scope: 'Eksklusif ID', voiceId: 'id-Kiki-Playful', exprCount: 6, mouthSet: '2D Cutout + 6 Viseme', usageCount: 9, cooldown: 'Siap', fallbackPng: 'Kiki_Netral_v1.png' },
+      { id: 'char_bobo', name: 'Bobo', emoji: '🐻', imageDataUrl: 'assets/sagara_bobo.png', version: 'v1', scope: 'Eksklusif EN', voiceId: 'en-Bobo-Warm', exprCount: 6, mouthSet: '2D Cutout + 6 Viseme', usageCount: 7, cooldown: 'Siap', fallbackPng: 'Bobo_Netral_v1.png' }
     ],
     audioAssets: [
       { id: 'aud_1', name: 'Sunny Marimba Loop', type: 'BGM', scope: 'Lintas Channel', license: 'CC-BY 4.0 (Atribusi Otomatis)', usageCount: 12, cooldown: 'Siap', blocked_cid: false, freq: 330 },
@@ -501,7 +501,7 @@ async function renderCartoonBrowser(epId, hd = false) {
   renderAll();
   try {
     const liveCanvas = document.getElementById('liveCartoonCanvas');
-    const activeMode = state.stageRenderMode || 'drama_2d';
+    const activeMode = state.stageRenderMode || 'mochi_sagara';
     const use3dRecorder = activeMode === '3d_rig'
       && liveCanvas
       && window.Kartun3DStage
@@ -777,9 +777,16 @@ function loadState() {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && parsed.channels && parsed.episodes) {
-        if (!parsed.drama2dMigrated) {
-          parsed.stageRenderMode = 'drama_2d';
-          parsed.drama2dMigrated = true;
+        if (!parsed.mochiSagaraMigrated) {
+          parsed.stageRenderMode = 'mochi_sagara';
+          parsed.mochiSagaraMigrated = true;
+          if (Array.isArray(parsed.characters)) {
+            parsed.characters.forEach(c => {
+              if (c.id === 'char_mochi') c.imageDataUrl = 'assets/sagara_mochi.png';
+              if (c.id === 'char_kiki') c.imageDataUrl = 'assets/sagara_kiki.png';
+              if (c.id === 'char_bobo') c.imageDataUrl = 'assets/sagara_bobo.png';
+            });
+          }
         }
         return parsed;
       }
@@ -975,7 +982,7 @@ function mountLiveCartoonStage(attempt = 0) {
     glbUrl: glbClip?.glbUrl || null
   };
 
-  const activeMode = state.stageRenderMode || 'drama_2d';
+  const activeMode = state.stageRenderMode || 'mochi_sagara';
   if (activeMode === '3d_rig') {
     if (window.Kartun3DStage && window.Kartun3DStage.mount3dRigStage) {
       window.Kartun3DStage.mount3dRigStage(canvas, ep, {
@@ -1961,7 +1968,8 @@ function renderVideoReviewPane(ep) {
           <button class="btn btn-xs" onclick="previewSpeed=previewSpeed===1?1.5:1;renderAll();">${previewSpeed === 1 ? '1.5×' : '1×'}</button>
           <button class="btn btn-xs" onclick="previewCam=previewCam==='wide'?'medium':previewCam==='medium'?'closeup':'wide';renderAll();">Kamera: ${previewCam}</button>
           <select class="select" style="width:auto;padding:3px 8px;font-size:11px;font-weight:700;" onchange="state.stageRenderMode=this.value;saveState();renderAll();">
-            <option value="drama_2d" ${(state.stageRenderMode || 'drama_2d') === 'drama_2d' ? 'selected' : ''}>Style: Drama 2D Indonesia</option>
+            <option value="mochi_sagara" ${(state.stageRenderMode || 'mochi_sagara') === 'mochi_sagara' ? 'selected' : ''}>Style: Mochi 2D (Ala Sagara)</option>
+            <option value="drama_2d" ${state.stageRenderMode === 'drama_2d' ? 'selected' : ''}>Style: Drama 2D Manusia</option>
             <option value="2d_pixar" ${state.stageRenderMode === '2d_pixar' ? 'selected' : ''}>Style: 3D Pixar Sprite</option>
             <option value="3d_rig" ${state.stageRenderMode === '3d_rig' ? 'selected' : ''}>Style: 3D Rig Bertulang</option>
           </select>
