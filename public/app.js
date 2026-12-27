@@ -552,6 +552,66 @@ function speakEpisodeAudio(epId) {
   else playSynthTone(392, `Preview Audio ${epId}`);
 }
 
+function downloadSceneFramePng(epId) {
+  const canvas = document.getElementById('liveCartoonCanvas');
+  if (!canvas) return showToast('Buka Stage preview dulu (klik Kembali ke Stage jika sedang di video).', 'warn');
+  try {
+    const dataUrl = canvas.toDataURL('image/png');
+    const a = document.createElement('a');
+    a.href = dataUrl;
+    a.download = `${epId}_first_frame.png`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    logAudit('Unduh First Frame PNG', `${epId}_first_frame.png untuk Image-to-Video`, 'Web');
+    showToast(`Frame "${epId}_first_frame.png" berhasil diunduh! Siap diunggah ke CapCut Pro.`);
+  } catch (err) {
+    showToast(`Gagal ekspor frame: ${err.message}`, 'warn');
+  }
+}
+
+function buildImageToVideoPrompt(ep) {
+  const isId = ep.channelId !== 'ch_en';
+  const dialogue = (ep.lines || []).map(l => `${l.speaker} (${l.emotion || 'ceria'}): "${l.text}"`).join(' | ');
+  return `Animate this 2D flat vector cutout cartoon illustration smoothly while keeping the exact character designs, outfits, and clean dark outlines identical to the reference image. Scene: ${ep.title}. Action & dialogue: ${dialogue || ep.title}. Natural lively cartoon body language, expressive hand gestures, gentle head turns, blinking eyes, smooth lip-sync mouth movement, subtle background breeze and warm daylight. ${ep.mode === 'Tanpa Dialog' ? 'Visual slapstick comedy, playful cartoon SFX and cheerful marimba music, no dialogue.' : (isId ? 'Cheerful Indonesian kids cartoon voice acting, upbeat marimba music and light cartoon SFX.' : 'Cheerful English kids cartoon voice acting, upbeat marimba music and light cartoon SFX.')} Aspect ratio ${ep.ratio}.`;
+}
+
+function copyPromptAndOpenAiVideo(epId, target = 'capcut') {
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  const prompt = buildImageToVideoPrompt(ep);
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(prompt).catch(() => copyText(prompt));
+  } else {
+    copyText(prompt);
+  }
+  const url = target === 'flow'
+    ? 'https://labs.google/fx/tools/flow'
+    : 'https://www.capcut.com/my-edit?start_tab=video';
+  window.open(url, '_blank', 'noopener,noreferrer');
+  logAudit('Bridge Image-to-Video', `${epId} → ${target === 'flow' ? 'Google Flow' : 'CapCut Pro Seedance 2.6'}`, 'Web');
+  showToast(`Prompt gerakan disalin! Paste + upload frame PNG di ${target === 'flow' ? 'Google Flow' : 'CapCut Pro (Seedance 2.6)'}.`);
+}
+
+function importExternalMp4(epId, input) {
+  const file = input?.files?.[0];
+  if (!file) return;
+  const ep = state.episodes.find(e => e.id === epId);
+  if (!ep) return;
+  ep.renderedVideoUrl = URL.createObjectURL(file);
+  ep.renderedExt = (file.name.split('.').pop() || 'mp4').toLowerCase();
+  ep.renderedProbe = {
+    width: ep.ratio === '16:9' ? 1280 : 720,
+    height: ep.ratio === '16:9' ? 720 : 1280,
+    codec: 'AI-VIDEO',
+    sizeBytes: file.size
+  };
+  input.value = '';
+  logAudit('Import MP4 AI Video', `${epId} ← ${file.name} (${(file.size / 1024 / 1024).toFixed(1)} MB)`, 'Web');
+  renderAll();
+  showToast(`Video "${file.name}" berhasil di-import ke Preview! Siap QA & Setujui.`);
+}
+
 async function checkBackendHealth(silent = true) {
   const base = (state.apiBaseUrl || 'http://localhost:4000').replace(/\/$/, '');
   try {
@@ -1935,6 +1995,23 @@ function renderVideoReviewPane(ep) {
             ${showSafeZone ? `<div class="safe-zone-overlay"><div class="sz-right"></div><div class="sz-bottom"></div></div>` : ''}
           </div>
         `}
+      </div>
+
+      <!-- Bridge Image-to-Video (CapCut Pro Seedance 2.6 / Google Flow) + Import MP4 -->
+      <div class="card" style="padding:12px;background:var(--input-bg);border-color:rgba(198,156,78,0.45);display:flex;flex-direction:column;gap:9px;">
+        <div class="flex-between">
+          <div class="flex-row">
+            <span class="badge b-gold">Animasi Realistis (Rp 0 Tambahan • Akun Pro Anda)</span>
+            <span style="font-size:11px;color:var(--text-muted);">Image-to-Video via CapCut Pro Seedance 2.6 / Google Flow</span>
+          </div>
+        </div>
+        <div class="flex-row" style="gap:6px;">
+          <button class="btn btn-sm" onclick="downloadSceneFramePng('${esc(ep.id)}')">1. Unduh Frame (PNG)</button>
+          <button class="btn btn-sm btn-primary" onclick="copyPromptAndOpenAiVideo('${esc(ep.id)}','capcut')">2. Salin Prompt &amp; Buka CapCut Pro</button>
+          <button class="btn btn-sm" onclick="copyPromptAndOpenAiVideo('${esc(ep.id)}','flow')">Buka Google Flow</button>
+          <input type="file" id="importMp4Input_${esc(ep.id)}" accept="video/mp4,video/webm,video/*" style="display:none;" onchange="importExternalMp4('${esc(ep.id)}', this)" />
+          <button class="btn btn-sm btn-emerald" onclick="document.getElementById('importMp4Input_${esc(ep.id)}').click()">3. Import MP4 Hasil</button>
+        </div>
       </div>
 
       <!-- 100% Free Browser 2.5D Cartoon Render (No Server, No Credit Card) + Optional Backend -->
